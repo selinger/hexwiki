@@ -269,6 +269,7 @@ class T_SVG {
     private $show_grid_labels;
     private $PADDING = 33;   // room for goals plus small safe zone of whitespace
     private $west_offset,$north_offset; 
+    private $wid_suffix,$hgt_suffix;
 
     private function ij_to_xy($i,$j) 
     {
@@ -284,8 +285,8 @@ class T_SVG {
         // $scale is a string specifying rendered width (in px or mm)
         //  of each hex cell, e.g.:  "38px", "10mm"
 
-        $this->wid = $board_wid;
-        $this->hgt = $board_hgt;
+        $this->wid = $board_wid | 0;
+        $this->hgt = $board_hgt | 0;
         $this->grid_labels = $grid_labels;
 
         $this->svg_142 = $scale | 0;
@@ -299,6 +300,9 @@ class T_SVG {
             $this->svg_142 = 38;
             $this->svg_unit_name = "px";
         }
+
+        $this->wid_suffix = "_{$this->wid}w";
+        $this->hgt_suffix = "_{$this->hgt}h";
 
         // calculate wid/hgt of bounding box of vertices in the perimeter path
         $bbox_wid =  71 * ($this->wid * 2 + $this->hgt - 1);
@@ -349,7 +353,7 @@ class T_SVG {
         $this->ij_to_xy(1,1);
         $x2 = $this->x - $x_origin;
         $y2 = $this->y - $y_origin;
-        $text[] = "  <clipPath id=\"northclip\"><path d=\"M$x1,{$y1}L$x2,$y2";
+        $text[] = "  <clipPath id=\"northclip$this->wid_suffix\"><path d=\"M$x1,{$y1}L$x2,$y2";
 
         if ($this->wid > 1) {
             $this->ij_to_xy($this->wid,1);
@@ -378,7 +382,7 @@ class T_SVG {
         $x1 = $this->x - $x_origin;
         $y1 = $this->y - $y_origin;
         // no need to calculate (x2,y2), they are the origin (0,0)
-        $text[] = "  <clipPath id=\"westclip\"><path d=\"M$x1,{$y1}L0,0";
+        $text[] = "  <clipPath id=\"westclip$this->hgt_suffix\"><path d=\"M$x1,{$y1}L0,0";
 
         if ($this->hgt > 1) {
             $this->ij_to_xy(1,$this->hgt);
@@ -398,13 +402,13 @@ class T_SVG {
     private function goal_defs()
     {
         $text = array();
-        $text[] = "  <path id=\"northgoal\" class=\"goalpath\" style=\"stroke:$this->VERT_COLOR; clip-path:url(#northclip);\" d=\"M-71,-41";
+        $text[] = "  <path id=\"northgoal$this->wid_suffix\" class=\"goalpath\" style=\"stroke:$this->VERT_COLOR; clip-path:url(#northclip$this->wid_suffix);\" d=\"M-71,-41";
         for ($i = 1; $i <= $this->wid; $i++) {
             $text[] = "l71,-41l71,41";
         }
         $text[] = "\"/>";
 
-        $text[] = "  <path id=\"westgoal\" class=\"goalpath\" style=\"stroke:$this->HORIZ_COLOR; clip-path:url(#westclip);\" d=\"M-71,-41";
+        $text[] = "  <path id=\"westgoal$this->hgt_suffix\" class=\"goalpath\" style=\"stroke:$this->HORIZ_COLOR; clip-path:url(#westclip$this->hgt_suffix);\" d=\"M-71,-41";
         for ($j = 1; $j <= $this->hgt; $j++) {
             $text[] = "v82l71,41";
         }
@@ -415,7 +419,7 @@ class T_SVG {
     private function row_def()
     {
         $text = array();
-        $text[] = "  <path id=\"row\" class=\"bodypath\" d=\"M0,82l71,-41";
+        $text[] = "  <path id=\"row$this->wid_suffix\" class=\"bodypath\" d=\"M0,82l71,-41";
         for ($i = 1; $i < $this->wid; $i++) {
             $text[] = "m0,-82v82l71,41l71,-41";
         }
@@ -438,10 +442,10 @@ class T_SVG {
         $text = array();
         $this->ij_to_xy(         1,         1); $x1 = $this->x; $y1 = $this->y;
         $this->ij_to_xy($this->wid,$this->hgt); $x2 = $this->x; $y2 = $this->y;
-        $text[] = "<use xlink:href=\"#northgoal\" transform=\"translate($x1,$y1)\"/>";
-        $text[] = "<use xlink:href=\"#northgoal\" transform=\"translate($x2,$y2) rotate(180)\"/>";
-        $text[] = "<use xlink:href=\"#westgoal\" transform=\"translate($x1,$y1)\"/>";
-        $text[] = "<use xlink:href=\"#westgoal\" transform=\"translate($x2,$y2) rotate(180)\"/>";
+        $text[] = "<use xlink:href=\"#northgoal$this->wid_suffix\" transform=\"translate($x1,$y1)\"/>";
+        $text[] = "<use xlink:href=\"#northgoal$this->wid_suffix\" transform=\"translate($x2,$y2) rotate(180)\"/>";
+        $text[] = "<use xlink:href=\"#westgoal$this->hgt_suffix\" transform=\"translate($x1,$y1)\"/>";
+        $text[] = "<use xlink:href=\"#westgoal$this->hgt_suffix\" transform=\"translate($x2,$y2) rotate(180)\"/>";
         return implode("",$text);
     }
 
@@ -467,7 +471,7 @@ class T_SVG {
         $text = array();
         for ($j = 1; $j < $this->hgt; $j++) {
             $this->ij_to_xy(1,$j);
-            $text[] = "<use xlink:href=\"#row\" x=\"$this->x\" y=\"$this->y\"/>";
+            $text[] = "<use xlink:href=\"#row$this->wid_suffix\" x=\"$this->x\" y=\"$this->y\"/>";
         }
         if ($this->wid > 1) {
             $this->ij_to_xy(2,$this->hgt);
@@ -537,8 +541,8 @@ class T_SVG {
         $text = array();
         $text[] = "<svg width=\"$this->svg_wid$this->svg_unit_name\" height=\"$this->svg_hgt$this->svg_unit_name\" viewBox=\"0 0 $this->view_wid $this->view_hgt\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">";
         $text[] = "<title>Hex</title><desc>Hex</desc>";
-        $text[] = $this->style();
         $text[] = "<defs>";
+        $text[] = $this->style();
         $text[] = $this->north_goal_clip_path();
         $text[] = $this->west_goal_clip_path();
         $text[] = $this->goal_defs();
@@ -574,13 +578,13 @@ function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode)
             if ($holdings[$cell_name] == 1) {
                 $board[] = $svg->draw_circle($col + 1,
                                              $row + 1,
-                                             T_SVG::P_HORIZ,
+                                             T_SVG::P_VERT,
                                              $move_number | 0);
             } 
             else if ($holdings[$cell_name] == 2) {
                 $board[] = $svg->draw_circle($col + 1,
                                              $row + 1,
-                                             T_SVG::P_VERT,
+                                             T_SVG::P_HORIZ,
                                              $move_number | 0);
             }
             else if ($move_number == "star") {
