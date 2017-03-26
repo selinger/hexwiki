@@ -142,7 +142,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
-    return '<br>' . hexboard_make_board($rows, $cols, $holdings, $move_numbers, $coord_mode);
+    return '<br>' . hexboard_make_board($rows, $cols, $holdings, $move_numbers, $coord_mode, "");
 }
 
 function hexboard_holding_row_element($ch)
@@ -236,7 +236,15 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         }
     }
 
-    return hexboard_make_board($rows, $cols, $holdings, $move_numbers, $coord_mode);
+    if ($args["float"] == "left"){
+        $float = "left";
+    } else if ($args["float"] == "right"){
+        $float = "right";
+    } else {
+        $float = "";
+    }
+
+    return hexboard_make_board($rows, $cols, $holdings, $move_numbers, $coord_mode, $float);
 }
 
 class T_SVG {
@@ -564,13 +572,18 @@ class T_SVG {
     }
 }
 
-function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode)
+function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode, $float)
 {
     $board = array();
 
     $svg = new T_SVG($cols,$rows,$coord_mode != "hide","38px");
 
-    $board[] = "<div>";
+    if ($float){
+        $board[] = '<div style="float: ' . $float . '">';
+    } else {
+        $board[] = "<div>";
+    }
+
     $board[] = $svg->header();
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
