@@ -524,7 +524,8 @@ class T_SVG {
             $this->ij_to_xy($i,0);
             $xx = $this->x + 13;
             $yy = $this->y + 18;
-            $ch = '-abcdefghijklmnopqrstuvwxyz'[$i];
+            $alpha_and_chars = '-abcdefghijklmnopqrstuvwxyz';
+            $ch = $alpha_and_chars[$i];
             $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$ch</text>";
         }
         for ($j = 1; $j <= $this->hgt; $j++) {
