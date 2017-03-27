@@ -254,6 +254,7 @@ class T_SVG {
     private $CIRC_RADIUS = 50;
     private $CIRC_LABEL_COLOR = "white";
     private $GRID_LABEL_COLOR = "black";
+    private $LETTER_LABEL_COLOR = "black";
     private $SHADE_COLOR = "darkgray";
 
     const P_HORIZ = 0;  // horiz player
@@ -328,7 +329,7 @@ class T_SVG {
         $text[] = "  .horizcirc { fill:$this->HORIZ_COLOR; stroke:$this->HORIZ_RING_COLOR; stroke-width:5; }";
         $text[] = "  .vertcirc { fill:$this->VERT_COLOR; stroke:$this->VERT_RING_COLOR; stroke-width:5; }";
         $text[] = "  .circlabel { fill:$this->CIRC_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:bold; text-anchor:middle; }";
-        $text[] = "  .letterlabel { stroke:none; font-family:Helvetica,sans-serif; text-anchor:middle; }";
+        $text[] = "  .letterlabel { fill:$this->LETTER_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
         $text[] = "  .ilabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
         $text[] = "  .jlabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }";
         $text[] = "</style>";
