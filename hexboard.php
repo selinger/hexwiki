@@ -254,6 +254,7 @@ class T_SVG {
     private $CIRC_RADIUS = 50;
     private $CIRC_LABEL_COLOR = "white";
     private $GRID_LABEL_COLOR = "black";
+    private $LETTER_LABEL_COLOR = "black";
     private $SHADE_COLOR = "darkgray";
 
     const P_HORIZ = 0;  // horiz player
@@ -328,6 +329,7 @@ class T_SVG {
         $text[] = "  .horizcirc { fill:$this->HORIZ_COLOR; stroke:$this->HORIZ_RING_COLOR; stroke-width:5; }";
         $text[] = "  .vertcirc { fill:$this->VERT_COLOR; stroke:$this->VERT_RING_COLOR; stroke-width:5; }";
         $text[] = "  .circlabel { fill:$this->CIRC_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:bold; text-anchor:middle; }";
+        $text[] = "  .letterlabel { fill:$this->LETTER_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
         $text[] = "  .ilabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
         $text[] = "  .jlabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }";
         $text[] = "</style>";
@@ -495,6 +497,18 @@ class T_SVG {
         }
         return $text;
     }
+
+    public function draw_letter($i,$j,$label_nr)
+    {
+        $this->ij_to_xy($i,$j);
+        $text = "";
+        if (true) {
+            $xx = $this->x;
+            $yy = $this->y + 22;
+            $text .= "<text class=\"letterlabel\" font-size=\"67\" x=\"$xx\" y=\"$yy\">$label_nr</text>";
+        }
+        return $text;
+    }
     
     public function draw_plus($i,$j) 
     {
@@ -587,6 +601,11 @@ function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode)
                                              $row + 1,
                                              T_SVG::P_HORIZ,
                                              $move_number | 0);
+            }
+            else if (is_move_label($move_number)){
+                $board[] = $svg->draw_letter($col + 1,
+                                             $row + 1,
+                                             $move_number);
             }
             else if ($move_number == "star") {
                 $board[] = $svg->draw_star($col + 1,$row + 1);
@@ -709,6 +728,11 @@ function hexboard_extract_cell($s)
     }
 }
 
+function is_move_label($s)
+{
+    return strlen($s) == 1 && ctype_lower($s);
+}
+
 function hexboard_extract_move_number($s)
 {
     $parts = explode(":", $s);
@@ -720,6 +744,8 @@ function hexboard_extract_move_number($s)
         return 'plus';
     } else if ($parts[0] == '#'){
         return 'shade';
+    } else if (is_move_label($parts[0])){
+        return $parts[0];
     } else {
         return intval($parts[0]);
     }
