@@ -592,8 +592,8 @@ function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode, $f
 
     $svg = new T_SVG($cols,$rows,$coord_mode != "hide","38px");
 
-    if ($float){
-        $board[] = '<div style="float: ' . $float . '">';
+    if ($float == "left" || $float == "right"){
+        $board[] = '<div class="t' . $float . '">';
     } else {
         $board[] = "<div>";
     }
