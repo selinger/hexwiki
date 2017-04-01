@@ -563,7 +563,6 @@ class T_SVG {
     {
         $text = array();
         $text[] = "<svg width=\"$this->svg_wid$this->svg_unit_name\" height=\"$this->svg_hgt$this->svg_unit_name\" viewBox=\"0 0 $this->view_wid $this->view_hgt\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">";
-        $text[] = "<title>Hex</title><desc>Hex</desc>";
         $text[] = "<defs>";
         $text[] = $this->style();
         $text[] = $this->north_goal_clip_path();
