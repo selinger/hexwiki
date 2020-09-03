@@ -13,20 +13,20 @@ function hexboardInit( Parser $parser ) {
 // This is what the parser outputs and the backend inputs.
 class Board 
 {
-  // Board geometry:
-  public $rows;  // number of rows, in the range 0, ..., 26
-  public $cols;  // number of columns, in the range 0, ..., 26
-  public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
-  public $visibility; // assign visibility to cell names. 1 = visible, 0 = not.
+    // Board geometry:
+    public $rows;  // number of rows, in the range 0, ..., 26
+    public $cols;  // number of columns, in the range 0, ..., 26
+    public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
+    public $visibility; // assign visibility to cell names. 1 = visible, 0 = not.
 
-  // Board contents:
-  public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
-  public $move_numbers;  // assign labels to cells. Each label is
-			 // either a number or a string. "star" and
-			 // "plus" have special meanings.
+    // Board contents:
+    public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
+    public $move_numbers;  // assign labels to cells. Each label is
+    // either a number or a string. "star" and
+    // "plus" have special meanings.
 
-  // CSS properties:
-  public $float;  // CSS float? "left", "right", or ""
+    // CSS properties:
+    public $float;  // CSS float? "left", "right", or ""
 }
 
 
@@ -36,7 +36,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $input = str_replace("\t", " ", $input);
     $input = str_replace(",", " ", $input);
     $parts = explode(" ", $input);
-
+    
     $rows = 0;
     $cols = 0;
     $holdings = array();
@@ -72,7 +72,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $move_numbers[$cell_name] = $move_number;
             }
         } else if ($first == "C"){
-           $cols = intval($rest);
+            $cols = intval($rest);
         } else if ($first == "V"){
             $move_number = hexboard_old_extract_move_number($rest);
             $cell_name = hexboard_old_extract_cell_name($rest);
@@ -167,8 +167,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
-	    $visibility[$cell_name] = 1;
-	}
+            $visibility[$cell_name] = 1;
+        }
     }
 
     $board = new Board;
@@ -253,30 +253,30 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $sign = "";
     $first_sign = "";
     foreach ($visible_parts as $s) {
-      if ($s[0] === "+" || $s[0] === "-") {
-	if ($first_sign === "") {
-	  $first_sign = $s[0];
-	}
-	$sign = $s[0];
-	$s = substr($s, 1);
-      }
-      if ($s == "") {
-      } else {
-	if ($first_sign === "") {
-	  $first_sign = "+";
-	  $sign = "+";
-	}
-	$visibility[$s] = $sign === "+" ? 1 : 0;
-      }
+        if ($s[0] === "+" || $s[0] === "-") {
+            if ($first_sign === "") {
+                $first_sign = $s[0];
+            }
+            $sign = $s[0];
+            $s = substr($s, 1);
+        }
+        if ($s == "") {
+        } else {
+            if ($first_sign === "") {
+                $first_sign = "+";
+                $sign = "+";
+            }
+            $visibility[$s] = $sign === "+" ? 1 : 0;
+        }
     }
     $default_visibility = $first_sign === "-" ? 1 : 0;
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
-	    if (!array_key_exists($cell_name, $visibility)) {
-	      $visibility[$cell_name] = $default_visibility;
-	    }
-	}
+            if (!array_key_exists($cell_name, $visibility)) {
+                $visibility[$cell_name] = $default_visibility;
+            }
+        }
     }
     $contents = $args["contents"];
     $contents_parts = explode(" ", $contents);
@@ -312,7 +312,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     } else {
         $float = "";
     }
-
+    
     $board = new Board;
     $board->rows = $rows;
     $board->cols = $cols;
@@ -506,7 +506,7 @@ class T_SVG {
 
     private function fill_bbox()
     {
-       return "<path fill=\"lightgray\" stroke=\"none\" d=\"M0,0v{$this->view_hgt}h{$this->view_wid}v-{$this->view_hgt}z\"/>";
+        return "<path fill=\"lightgray\" stroke=\"none\" d=\"M0,0v{$this->view_hgt}h{$this->view_wid}v-{$this->view_hgt}z\"/>";
     }
 
     private function rows()  
@@ -522,7 +522,7 @@ class T_SVG {
                 $xx = $this->x;
                 $yy = $this->y;
                 $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"M{$xx},{$yy}m-71,-41v82l71,41l71,-41v-82l-71-41z\"/>";
-        }
+            }
         }
         return implode("",$text);
     }
@@ -639,24 +639,24 @@ function hexboard_make_board($board)
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
             $move_number = $move_numbers[$cell_name];
-	    if ($visibility[$cell_name] == 0) {
+            if ($visibility[$cell_name] == 0) {
                 continue;
-	    } else if ($holdings[$cell_name] == 1) {
+            } else if ($holdings[$cell_name] == 1) {
                 $output[] = $svg->draw_circle($col + 1,
-                                             $row + 1,
-                                             T_SVG::P_VERT,
-                                             $move_number | 0);
+                                              $row + 1,
+                                              T_SVG::P_VERT,
+                                              $move_number | 0);
             } 
             else if ($holdings[$cell_name] == 2) {
                 $output[] = $svg->draw_circle($col + 1,
-                                             $row + 1,
-                                             T_SVG::P_HORIZ,
-                                             $move_number | 0);
+                                              $row + 1,
+                                              T_SVG::P_HORIZ,
+                                              $move_number | 0);
             }
             else if (is_move_label($move_number)){
                 $output[] = $svg->draw_letter($col + 1,
-                                             $row + 1,
-                                             $move_number);
+                                              $row + 1,
+                                              $move_number);
             }
             else if ($move_number == "star") {
 
