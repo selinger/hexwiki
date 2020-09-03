@@ -14,8 +14,8 @@ function hexboardInit( Parser $parser ) {
 class Board 
 {
     // Board geometry:
-    public $rows;  // number of rows, in the range 0, ..., 26
-    public $cols;  // number of columns, in the range 0, ..., 26
+    public $rows;  // number of rows (height), in the range 0, ..., 26
+    public $cols;  // number of columns (width), in the range 0, ..., 26
     public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
     public $visible; // assign visibility to cell names. 1 = visible, 0 = not.
     public $edges;   // which edges are visible? Assign true/false to
@@ -396,18 +396,17 @@ class T_SVG {
         $this->y = 123 *             $row  + $this->north_offset + 82;
     }
 
-    public function __construct($board_wid,$board_hgt,$grid_labels,$visible,$edges,$scale)
+    public function __construct($board, $scale)
     {
-        // $board_wid is column count, $board_hgt is row count
         // $grid_labels is true or false 
         // $scale is a string specifying rendered width (in px or mm)
         //  of each hex cell, e.g.:  "38px", "10mm"
 
-        $this->wid = $board_wid | 0;
-        $this->hgt = $board_hgt | 0;
-        $this->grid_labels = $grid_labels;
-        $this->visible = $visible;
-        $this->edges = $edges;
+        $this->wid = $board->cols | 0;
+        $this->hgt = $board->rows | 0;
+        $this->grid_labels = $board->coord_mode != "hide";
+        $this->visible = $board->visible;
+        $this->edges = $board->edges;
 
         $this->svg_142 = $scale | 0;
         if      ($this->svg_142 > 0 && strstr($scale,"px")) {
@@ -429,8 +428,8 @@ class T_SVG {
         $bbox_hgt = 123 * $this->hgt + 41;
 
         // wid/hgt in viewport coords includes space for labels, goals, margin
-        $this-> west_offset = $this->PADDING + ($grid_labels ? 71 : 0);
-        $this->north_offset = $this->PADDING + ($grid_labels ? 47 : 0);
+        $this-> west_offset = $this->PADDING + ($this->grid_labels ? 71 : 0);
+        $this->north_offset = $this->PADDING + ($this->grid_labels ? 47 : 0);
         $this->view_wid = $bbox_wid + $this->west_offset  + $this->PADDING;
         $this->view_hgt = $bbox_hgt + $this->north_offset + $this->PADDING;
  
@@ -659,7 +658,7 @@ function hexboard_make_board($board)
 
     $output = array();
 
-    $svg = new T_SVG($cols,$rows,$coord_mode != "hide",$visible,$edges,"38px");
+    $svg = new T_SVG($board,"38px");
 
     if ($float == "left" || $float == "right"){
         $output[] = '<div class="t' . $float . '">';
