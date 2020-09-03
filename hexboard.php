@@ -620,6 +620,15 @@ function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode, $f
                                              $move_number);
             }
             else if ($move_number == "star") {
+
+                // Note: since 0 == "star" evaluates to TRUE (due to
+                // string-to-integer conversion), an empty cell with a
+                // label of 0, or an explicitly created empty cell
+                // with no label (which defaults to 0), will be shown
+                // with a star. This features was undocumented (and
+                // likely unintentional), but since some existing
+                // diagrams use it, we will keep this behavior.
+
                 $board[] = $svg->draw_star($col + 1,$row + 1);
             }
             else if ($move_number == "plus") {
