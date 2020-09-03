@@ -359,11 +359,13 @@ class T_SVG {
     private $west_offset,$north_offset; 
     private $wid_suffix,$hgt_suffix;
 
-    private function ij_to_xy($i,$j) 
+    // Calculate the viewport coordinates for the center of the
+    // hexagon at cell coordinates ($row, $col). Note: cell
+    // coordinates are 0-based.
+    private function ij_to_xy($row, $col) 
     {
-        // viewport coords for the center of the hexagon at cell coords ($i,$j)
-        $this->x =  71 * (2 * $i + $j) + $this-> west_offset - 142; 
-        $this->y = 123 *           $j  + $this->north_offset -  41;
+        $this->x =  71 * (2 * $col + $row) + $this-> west_offset + 71; 
+        $this->y = 123 *             $row  + $this->north_offset + 82;
     }
 
     public function __construct($board_wid,$board_hgt,$grid_labels,$visible,$scale)
@@ -449,7 +451,7 @@ class T_SVG {
     // edges meet.
     private function draw_cell_edges($row, $col, $left, $right, $top, $bottom)
     {
-        $this->ij_to_xy($col, $row);
+        $this->ij_to_xy($row, $col);
         $xx = $this->x;
         $yy = $this->y;
 
@@ -483,16 +485,16 @@ class T_SVG {
     private function draw_edges()
     {
         $text = array();
-        for ($row = 1; $row <= $this->hgt; $row++) {
-            for ($col = 1; $col <= $this->wid; $col++) {
-                $cell_name = hexboard_make_cell_name($row-1, $col-1);
+        for ($row = 0; $row < $this->hgt; $row++) {
+            for ($col = 0; $col < $this->wid; $col++) {
+                $cell_name = hexboard_make_cell_name($row, $col);
                 if ($this->visible[$cell_name] == 0) {
                     continue;
                 }
-                $top = $row == 1;
-                $bottom = $row == $this->hgt;
-                $left = $col == 1;
-                $right = $col == $this->wid;
+                $top = $row == 0;
+                $bottom = $row == $this->hgt - 1;
+                $left = $col == 0;
+                $right = $col == $this->wid - 1;
                 $text[] = $this->draw_cell_edges($row, $col, $left, $right, $top, $bottom);
             }
         }
@@ -512,13 +514,13 @@ class T_SVG {
     private function rows()  
     {
         $text = array();
-        for ($row = 1; $row <= $this->hgt; $row++) {
-            for ($col = 1; $col <= $this->wid; $col++) {
-                $cell_name = hexboard_make_cell_name($row-1, $col-1);
+        for ($row = 0; $row < $this->hgt; $row++) {
+            for ($col = 0; $col < $this->wid; $col++) {
+                $cell_name = hexboard_make_cell_name($row, $col);
                 if ($this->visible[$cell_name] == 0) {
                     continue;
                 }
-                $this->ij_to_xy($col, $row);
+                $this->ij_to_xy($row, $col);
                 $xx = $this->x;
                 $yy = $this->y;
                 $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"M{$xx},{$yy}m-71,-41v82l71,41l71,-41v-82l-71-41z\"/>";
@@ -527,9 +529,9 @@ class T_SVG {
         return implode("",$text);
     }
 
-    public function draw_circle($i,$j,$player,$label_nr) 
+    public function draw_circle($row,$col,$player,$label_nr) 
     {
-        $this->ij_to_xy($i,$j);
+        $this->ij_to_xy($row,$col);
         $class_name = $player == T_SVG::P_HORIZ ? 'horizcirc' : 'vertcirc';
         $text = "<circle class=\"$class_name\" cx=\"$this->x\" cy=\"$this->y\" r=\"$this->CIRC_RADIUS\"/>";
         if ($label_nr > 0) {
@@ -539,9 +541,9 @@ class T_SVG {
         return $text;
     }
 
-    public function draw_letter($i,$j,$label_nr)
+    public function draw_letter($row,$col,$label_nr)
     {
-        $this->ij_to_xy($i,$j);
+        $this->ij_to_xy($row,$col);
         $text = "";
         if (true) {
             $xx = $this->x;
@@ -551,23 +553,23 @@ class T_SVG {
         return $text;
     }
     
-    public function draw_plus($i,$j) 
+    public function draw_plus($row,$col) 
     {
-        $this->ij_to_xy($i,$j);
+        $this->ij_to_xy($row,$col);
         $x1 = $this->x - 25;  $x2 = $this->x + 25;
         $y1 = $this->y - 25;  $y2 = $this->y + 25;
         return "<line stroke-linecap=\"butt\" stroke-width=\"8\" stroke=\"black\" x1=\"$x1\" y1=\"$this->y\" x2=\"$x2\" y2=\"$this->y\"/><line stroke-linecap=\"butt\" stroke-width=\"8\" stroke=\"black\" x1=\"$this->x\" y1=\"$y1\" x2=\"$this->x\" y2=\"$y2\"/>";
     }
     
-    public function draw_shade($i,$j) 
+    public function draw_shade($row,$col) 
     {
-        $this->ij_to_xy($i,$j);
+        $this->ij_to_xy($row,$col);
         $yy = $this->y + 82;
         return "<path class=\"bodypath\" style=\"fill:$this->SHADE_COLOR;\" d=\"M$this->x,{$yy}l71,-41v-82l-71,-41l-71,41v82z\"/>";
     }
     
-    public function draw_star($i,$j) {
-        $this->ij_to_xy($i,$j);
+    public function draw_star($row,$col) {
+        $this->ij_to_xy($row,$col);
         $theta = 58;
         $minus_theta = 360 - $theta;
         return "<use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y)\"/><use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y) rotate($theta)\"/><use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y) rotate($minus_theta)\"/>";
@@ -575,19 +577,20 @@ class T_SVG {
 
     private function draw_grid_labels() {
         $text = array();
-        for ($i = 1; $i <= $this->wid; $i++) {
-            $this->ij_to_xy($i,0);
+        for ($col = 0; $col < $this->wid; $col++) {
+            $this->ij_to_xy(-1, $col);
             $xx = $this->x + 13;
             $yy = $this->y + 18;
-            $alpha_and_quote = '-abcdefghijklmnopqrstuvwxyz';
-            $ch = $alpha_and_quote[$i];
-            $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$ch</text>";
+            $alpha = 'abcdefghijklmnopqrstuvwxyz';
+            $file = $alpha[$col];
+            $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
         }
-        for ($j = 1; $j <= $this->hgt; $j++) {
-            $this->ij_to_xy(0,$j);
+        for ($row = 0; $row < $this->hgt; $row++) {
+            $this->ij_to_xy($row, -1);
             $xx = $this->x + 20;
             $yy = $this->y + 20;
-            $text[] = "<text class=\"jlabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$j</text>";
+            $rank = $row + 1;
+            $text[] = "<text class=\"jlabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
         }
         return implode("",$text);
     }
@@ -642,20 +645,20 @@ function hexboard_make_board($board)
             if ($visible[$cell_name] == 0) {
                 continue;
             } else if ($holdings[$cell_name] == 1) {
-                $output[] = $svg->draw_circle($col + 1,
-                                              $row + 1,
+                $output[] = $svg->draw_circle($row,
+                                              $col,
                                               T_SVG::P_VERT,
                                               $move_number | 0);
             } 
             else if ($holdings[$cell_name] == 2) {
-                $output[] = $svg->draw_circle($col + 1,
-                                              $row + 1,
+                $output[] = $svg->draw_circle($row,
+                                              $col,
                                               T_SVG::P_HORIZ,
                                               $move_number | 0);
             }
             else if (is_move_label($move_number)){
-                $output[] = $svg->draw_letter($col + 1,
-                                              $row + 1,
+                $output[] = $svg->draw_letter($row,
+                                              $col,
                                               $move_number);
             }
             else if ($move_number == "star") {
@@ -668,13 +671,13 @@ function hexboard_make_board($board)
                 // likely unintentional), but since some existing
                 // diagrams use it, we will keep this behavior.
 
-                $output[] = $svg->draw_star($col + 1,$row + 1);
+                $output[] = $svg->draw_star($row, $col);
             }
             else if ($move_number == "plus") {
-                $output[] = $svg->draw_plus($col + 1,$row + 1);
+                $output[] = $svg->draw_plus($row, $col);
             }
             else if ($move_number == "shade") {
-                $output[] = $svg->draw_shade($col + 1,$row + 1);
+                $output[] = $svg->draw_shade($row, $col);
             }
         }
     }
