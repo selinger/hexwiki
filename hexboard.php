@@ -18,6 +18,8 @@ class Board
     public $cols;  // number of columns, in the range 0, ..., 26
     public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
     public $visible; // assign visibility to cell names. 1 = visible, 0 = not.
+    public $edges;   // which edges are visible? Assign true/false to
+                     // "left", "right", "top", "bottom". Undefined = false.
 
     // Board contents:
     public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
@@ -176,6 +178,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->cols = $cols;
     $board->coord_mode = $coord_mode;
     $board->visible = $visible;
+    $board->edges = array ("left" => true, "top" => true, "right" => true, "bottom" => true);
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
     $board->float = "";
@@ -278,6 +281,30 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             }
         }
     }
+
+    $edges_attrib = $args["edges"];
+    if (trim($edges_attrib) == "") {
+        // set default
+        $edges_attrib = "all";
+    }
+    $edges_parts = explode(" ", $edges_attrib);
+    $edges = array ();
+    foreach ($edges_parts as $s) {
+        if ($s == "") {
+            continue;
+        }
+        if ($s == "hide") {
+            $edges = array ();
+        } else if ($s == "all") {
+            $edges["left"] = true;
+            $edges["right"] = true;
+            $edges["top"] = true;
+            $edges["bottom"] = true;
+        } else {
+            $edges[$s] = true;
+        }
+    }
+
     $contents = $args["contents"];
     $contents_parts = explode(" ", $contents);
     $holdings = array();
@@ -318,6 +345,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->cols = $cols;
     $board->coord_mode = $coord_mode;
     $board->visible = $visible;
+    $board->edges = $edges;
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
     $board->float = $float;
@@ -368,7 +396,7 @@ class T_SVG {
         $this->y = 123 *             $row  + $this->north_offset + 82;
     }
 
-    public function __construct($board_wid,$board_hgt,$grid_labels,$visible,$scale)
+    public function __construct($board_wid,$board_hgt,$grid_labels,$visible,$edges,$scale)
     {
         // $board_wid is column count, $board_hgt is row count
         // $grid_labels is true or false 
@@ -379,6 +407,7 @@ class T_SVG {
         $this->hgt = $board_hgt | 0;
         $this->grid_labels = $grid_labels;
         $this->visible = $visible;
+        $this->edges = $edges;
 
         $this->svg_142 = $scale | 0;
         if      ($this->svg_142 > 0 && strstr($scale,"px")) {
@@ -491,10 +520,10 @@ class T_SVG {
                 if ($this->visible[$cell_name] == 0) {
                     continue;
                 }
-                $top = $row == 0;
-                $bottom = $row == $this->hgt - 1;
-                $left = $col == 0;
-                $right = $col == $this->wid - 1;
+                $top = $this->edges["top"] && $row == 0;
+                $bottom = $this->edges["bottom"] && $row == $this->hgt - 1;
+                $left = $this->edges["left"] && $col == 0;
+                $right = $this->edges["right"] && $col == $this->wid - 1;
                 $text[] = $this->draw_cell_edges($row, $col, $left, $right, $top, $bottom);
             }
         }
@@ -623,13 +652,14 @@ function hexboard_make_board($board)
     $cols = $board->cols;
     $coord_mode = $board->coord_mode;
     $visible = $board->visible;
+    $edges = $board->edges;
     $holdings = $board->holdings;
     $move_numbers = $board->move_numbers;
     $float = $board->float;
 
     $output = array();
 
-    $svg = new T_SVG($cols,$rows,$coord_mode != "hide",$visible,"38px");
+    $svg = new T_SVG($cols,$rows,$coord_mode != "hide",$visible,$edges,"38px");
 
     if ($float == "left" || $float == "right"){
         $output[] = '<div class="t' . $float . '">';
