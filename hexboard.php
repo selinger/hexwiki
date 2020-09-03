@@ -506,17 +506,6 @@ class T_SVG {
         return implode("",$text);
     }
 
-    private function row_def()
-    {
-        $text = array();
-        $text[] = "  <path id=\"row$this->wid_suffix\" class=\"bodypath\" d=\"M0,82l71,-41";
-        for ($i = 1; $i < $this->wid; $i++) {
-            $text[] = "m0,-82v82l71,41l71,-41";
-        }
-        $text[] = "\"/>";
-        return implode("",$text);
-    }
-
     private function starline_def()
     {
         return "  <line id=\"starline\" x1=\"0\" y1=\"-30\" x2=\"0\" y2=\"30\" style=\"stroke-width:8; stroke:black; stroke-linecap:butt;\"/>";
@@ -631,7 +620,6 @@ class T_SVG {
         $text[] = $this->north_goal_clip_path();
         $text[] = $this->west_goal_clip_path();
         $text[] = $this->goal_defs();
-        $text[] = $this->row_def();
         $text[] = $this->starline_def();
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors entire rectangle for testing
