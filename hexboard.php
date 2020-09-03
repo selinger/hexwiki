@@ -587,35 +587,35 @@ class T_SVG {
 
 function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode, $float)
 {
-    $board = array();
+    $output = array();
 
     $svg = new T_SVG($cols,$rows,$coord_mode != "hide","38px");
 
     if ($float == "left" || $float == "right"){
-        $board[] = '<div class="t' . $float . '">';
+        $output[] = '<div class="t' . $float . '">';
     } else {
-        $board[] = "<div>";
+        $output[] = "<div>";
     }
 
-    $board[] = $svg->header();
+    $output[] = $svg->header();
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
             $move_number = $move_numbers[$cell_name];
             if ($holdings[$cell_name] == 1) {
-                $board[] = $svg->draw_circle($col + 1,
+                $output[] = $svg->draw_circle($col + 1,
                                              $row + 1,
                                              T_SVG::P_VERT,
                                              $move_number | 0);
             } 
             else if ($holdings[$cell_name] == 2) {
-                $board[] = $svg->draw_circle($col + 1,
+                $output[] = $svg->draw_circle($col + 1,
                                              $row + 1,
                                              T_SVG::P_HORIZ,
                                              $move_number | 0);
             }
             else if (is_move_label($move_number)){
-                $board[] = $svg->draw_letter($col + 1,
+                $output[] = $svg->draw_letter($col + 1,
                                              $row + 1,
                                              $move_number);
             }
@@ -629,79 +629,79 @@ function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode, $f
                 // likely unintentional), but since some existing
                 // diagrams use it, we will keep this behavior.
 
-                $board[] = $svg->draw_star($col + 1,$row + 1);
+                $output[] = $svg->draw_star($col + 1,$row + 1);
             }
             else if ($move_number == "plus") {
-                $board[] = $svg->draw_plus($col + 1,$row + 1);
+                $output[] = $svg->draw_plus($col + 1,$row + 1);
             }
             else if ($move_number == "shade") {
-                $board[] = $svg->draw_shade($col + 1,$row + 1);
+                $output[] = $svg->draw_shade($col + 1,$row + 1);
             }
         }
     }
-    $board[] = $svg->trailer();
-    $board[] = "</div>";
+    $output[] = $svg->trailer();
+    $output[] = "</div>";
 
-    return implode("",$board);
+    return implode("",$output);
 }
 
 function hexboard_make_board_prev($rows, $cols, $holdings, $move_numbers, $coord_mode)
 {
-    $board = array();
+    $output = array();
 
-    $board[] = '<table border="0" cellspacing="0" cellpadding="0">';
+    $output[] = '<table border="0" cellspacing="0" cellpadding="0">';
 
-    $board[] = '<tr><td colspan="2"></td>';
+    $output[] = '<tr><td colspan="2"></td>';
     for ($col = 0; $col < $cols; $col++){
-        $board[] = hexboard_column_header($col, $cols, $coord_mode);
+        $output[] = hexboard_column_header($col, $cols, $coord_mode);
     }
-    $board[] = '</tr>';
+    $output[] = '</tr>';
 
-    $board[] = '<tr><td colspan="2" style="line-height: 6px"><img src="/img/pixel.gif"></td>';
+    $output[] = '<tr><td colspan="2" style="line-height: 6px"><img src="/img/pixel.gif"></td>';
     for ($col = 0; $col < $cols; $col++){
-        $board[] = '<td style="line-height: 6px"><img src="/img/top1.gif" style="vertical-align: bottom"></td>';
-        $board[] = '<td style="line-height: 6px"><img src="/img/top2.gif" style="vertical-align: bottom"></td>';
+        $output[] = '<td style="line-height: 6px"><img src="/img/top1.gif" style="vertical-align: bottom"></td>';
+        $output[] = '<td style="line-height: 6px"><img src="/img/top2.gif" style="vertical-align: bottom"></td>';
     }
-    $board[] = '</tr>';
+    $output[] = '</tr>';
 
     for ($row = 0; $row < $rows; $row++){
-        $board[] = '<tr>';
-        $board[] = hexboard_row_header($row, $coord_mode);
+        $output[] = '<tr>';
+        $output[] = hexboard_row_header($row, $coord_mode);
 
         if ($row > 0){
-            $board[] = '<td><img src="/img/lefte.gif"></td>';
+            $output[] = '<td><img src="/img/lefte.gif"></td>';
         } else {
-            $board[] = '<td><img src="/img/pixel.gif" width="19" height="32"></td>';
+            $output[] = '<td><img src="/img/pixel.gif" width="19" height="32"></td>';
         }
 
         for ($col = 0; $col < $cols; $col++){
             $cell_name = hexboard_make_cell_name($row, $col);
             if ($holdings[$cell_name] == 1){
-                $board[] = hexboard_board_cell("red", $move_numbers[$cell_name]);
+                $output[] = hexboard_board_cell("red", $move_numbers[$cell_name]);
             } else if ($holdings[$cell_name] == 2){
-                $board[] = hexboard_board_cell("blue", $move_numbers[$cell_name]);
+                $output[] = hexboard_board_cell("blue", $move_numbers[$cell_name]);
             } else {
-                $board[] = hexboard_board_cell("empty", $move_numbers[$cell_name]);
+                $output[] = hexboard_board_cell("empty", $move_numbers[$cell_name]);
             }
         }
 
         if ($row < $rows - 1){
-            $board[] = '<td><img src="/img/righte.gif"></td>';
+            $output[] = '<td><img src="/img/righte.gif"></td>';
         } else {
-            $board[] = '<td><img src="/img/right0.gif"></td>';
+            $output[] = '<td><img src="/img/right0.gif"></td>';
         }
-        $board[] = '</tr>';
+        $output[] = '</tr>';
     }
 
-    $board[] = '<tr><td colspan="' . ($rows+1) . '">';
+    $output[] = '<tr><td colspan="' . ($rows+1) . '">';
     for ($col = 0; $col < $cols; $col++){
-        $board[] = '<td colspan="2"><img src="/img/bot.gif" style="vertical-align: top"></td>';
+        $output[] = '<td colspan="2"><img src="/img/bot.gif" style="vertical-align: top"></td>';
     }
-    $board[] = '</tr>';
+    $output[] = '</tr>';
 
-    $board[] = '</table>';
+    $output[] = '</table>';
 
-    return implode("", $board);
+    return implode("", $output);
 }
 
 define("hexboard_column_names", "abcdefghijklmnopqrstuvwxyz");
