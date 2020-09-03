@@ -9,6 +9,26 @@ function hexboardInit( Parser $parser ) {
     return true;
 }
 
+// A data structure holding all the information about a board.
+// This is what the parser outputs and the backend inputs.
+class Board 
+{
+  // Board geometry:
+  public $rows;  // number of rows, in the range 0, ..., 26
+  public $cols;  // number of columns, in the range 0, ..., 26
+  public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
+
+  // Board contents:
+  public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
+  public $move_numbers;  // assign labels to cells. Each label is
+			 // either a number or a string. "star" and
+			 // "plus" have special meanings.
+
+  // CSS properties:
+  public $float;  // CSS float? "left", "right", or ""
+}
+
+
 function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
 {
     $input = str_replace("\n", " ", $input);
@@ -142,7 +162,15 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
-    return '<br>' . hexboard_make_board($rows, $cols, $holdings, $move_numbers, $coord_mode, "");
+    $board = new Board;
+    $board->rows = $rows;
+    $board->cols = $cols;
+    $board->coord_mode = $coord_mode;
+    $board->holdings = $holdings;
+    $board->move_numbers = $move_numbers;
+    $board->float = "";
+
+    return '<br>' . hexboard_make_board($board);
 }
 
 function hexboard_holding_row_element($ch)
@@ -244,7 +272,15 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         $float = "";
     }
 
-    return hexboard_make_board($rows, $cols, $holdings, $move_numbers, $coord_mode, $float);
+    $board = new Board;
+    $board->rows = $rows;
+    $board->cols = $cols;
+    $board->coord_mode = $coord_mode;
+    $board->holdings = $holdings;
+    $board->move_numbers = $move_numbers;
+    $board->float = $float;
+
+    return hexboard_make_board($board);
 }
 
 class T_SVG {
@@ -585,8 +621,15 @@ class T_SVG {
     }
 }
 
-function hexboard_make_board($rows,$cols,$holdings,$move_numbers,$coord_mode, $float)
+function hexboard_make_board($board)
 {
+    $rows = $board->rows;
+    $cols = $board->cols;
+    $coord_mode = $board->coord_mode;
+    $holdings = $board->holdings;
+    $move_numbers = $board->move_numbers;
+    $float = $board->float;
+
     $output = array();
 
     $svg = new T_SVG($cols,$rows,$coord_mode != "hide","38px");
