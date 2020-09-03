@@ -424,85 +424,78 @@ class T_SVG {
         return implode("",$text);
     }
 
-    private function north_goal_clip_path()
+    private function edge_defs()
     {
         $text = array();
-
-        $this->ij_to_xy(1,1);
-        $x_origin = $this->x;
-        // origin.y is moved upward by one viewport coord, which moves
-        // all the points in this clipPath downward.  This creates a trap
-        // (a small overlap of the goal clip paths).  You might think the
-        // north goal could be drawn without a clipPath, but I tried that
-        // and was seeing spurious fringes drawn in the vert player color.
-        $y_origin = $this->y - 1;
-
-        $this->ij_to_xy(0,0);
-        $x1 = $this->x - $x_origin;
-        $y1 = $this->y - $y_origin;
-        $this->ij_to_xy(1,1);
-        $x2 = $this->x - $x_origin;
-        $y2 = $this->y - $y_origin;
-        $text[] = "  <clipPath id=\"northclip$this->wid_suffix\"><path d=\"M$x1,{$y1}L$x2,$y2";
-
-        if ($this->wid > 1) {
-            $this->ij_to_xy($this->wid,1);
-            $x3 = $this->x - $x_origin;
-            $y3 = $this->y - $y_origin;
-            $text[] = "L$x3,$y3";
-        }
-
-        $this->ij_to_xy($this->wid + 1,0);
-        $x4 = $this->x - $x_origin;
-        $y4 = $this->y - $y_origin;
-        $text[] = "L$x4,{$y4}z\"/></clipPath>";
-
+        $clip0x = "M0,0h-71h-2.5v-123h2.5h71"; // top left red edge not abutting blue
+        $clip1x = "M0,0v1l-213,-123v-1h213"; // top left red edge abutting blue
+        $clipx0 = "h71h2.5v123h-2.5z";  // top right red edge not abutting blue
+        $clipx1 = "h71v1l-71,123z";   // top right red edge abutting blue
+        $text[] = "<clipPath id=\"clip00\"><path d=\"{$clip0x}{$clipx0}\"/></clipPath>";
+        $text[] = "<clipPath id=\"clip01\"><path d=\"{$clip0x}{$clipx1}\"/></clipPath>";
+        $text[] = "<clipPath id=\"clip10\"><path d=\"{$clip1x}{$clipx0}\"/></clipPath>";
+        $text[] = "<clipPath id=\"clip11\"><path d=\"{$clip1x}{$clipx1}\"/></clipPath>";
+        $text[] = "<path id=\"edge00\" class=\"goalpath\" style=\"clip-path:url(#clip00);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge01\" class=\"goalpath\" style=\"clip-path:url(#clip01);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge10\" class=\"goalpath\" style=\"clip-path:url(#clip10);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge11\" class=\"goalpath\" style=\"clip-path:url(#clip11);\" d=\"M-71,-41l71,-41l71,41\"/>";
         return implode("",$text);
     }
 
-    private function west_goal_clip_path()
+    // Draw up to 4 pieces of colored edges around a single cell at
+    // ($row, $col). The parameters $left, $right, $top, $bottom are
+    // booleans to indicate whether the respective edge piece should
+    // be drawn. Special corner styling is used where red and blue
+    // edges meet.
+    private function draw_cell_edges($row, $col, $left, $right, $top, $bottom)
     {
+        $this->ij_to_xy($col, $row);
+        $xx = $this->x;
+        $yy = $this->y;
+
+        // To reuse the edge shapes, we need a transformation that
+        // swaps Red and Blue. Unfortunately a reflection about 30
+        // degrees will not quite do, since the hexagons are not
+        // actually completely regular. We need the unique matrix that
+        // maps (142,0) to (71,123) and (0,164) to (142,-82).
+        $matrix = "matrix(0.5,0.866197,0.865854,-0.5,0,0)";
+
         $text = array();
-
-        $this->ij_to_xy(1,1);
-        $x_origin = $this->x;
-        $y_origin = $this->y;
-
-        $this->ij_to_xy(0,0);
-        $x1 = $this->x - $x_origin;
-        $y1 = $this->y - $y_origin;
-        // no need to calculate (x2,y2), they are the origin (0,0)
-        $text[] = "  <clipPath id=\"westclip$this->hgt_suffix\"><path d=\"M$x1,{$y1}L0,0";
-
-        if ($this->hgt > 1) {
-            $this->ij_to_xy(1,$this->hgt);
-            $x3 = $this->x - $x_origin;
-            $y3 = $this->y - $y_origin;
-            $text[] = "L$x3,$y3";
+        if ($top) {
+            $edge = "edge" . ($left ? "1" : "0") . ($right ? "1" : "0");
+            $text[] = "<use xlink:href=\"#{$edge}\" style=\"stroke:{$this->VERT_COLOR}\" transform=\"translate({$xx},{$yy})\"/>";
         }
-
-        $this->ij_to_xy(0,$this->hgt + 1);
-        $x4 = $this->x - $x_origin;
-        $y4 = $this->y - $y_origin;
-        $text[] = "L$x4,{$y4}z\"/></clipPath>";
-
+        if ($bottom) {
+            $edge = "edge" . ($right ? "1" : "0") . ($left ? "1" : "0");
+            $text[] = "<use xlink:href=\"#{$edge}\" style=\"stroke:{$this->VERT_COLOR}\" transform=\"translate({$xx},{$yy}) rotate(180)\"/>";
+        }
+        if ($left) {
+            $edge = "edge" . ($top ? "1" : "0") . ($bottom ? "1" : "0");
+            $text[] = "<use xlink:href=\"#{$edge}\" style=\"stroke:{$this->HORIZ_COLOR}\" transform=\"translate({$xx},{$yy}) {$matrix} \"/>";
+        }
+        if ($right) {
+            $edge = "edge" . ($bottom ? "1" : "0") . ($top ? "1" : "0");
+            $text[] = "<use xlink:href=\"#{$edge}\" style=\"stroke:{$this->HORIZ_COLOR}\" transform=\"translate({$xx},{$yy}) {$matrix} rotate(180)\"/>";
+        }
         return implode("",$text);
     }
-    
-    private function goal_defs()
+
+    private function draw_edges()
     {
         $text = array();
-        $text[] = "  <path id=\"northgoal$this->wid_suffix\" class=\"goalpath\" style=\"stroke:$this->VERT_COLOR; clip-path:url(#northclip$this->wid_suffix);\" d=\"M-71,-41";
-        for ($i = 1; $i <= $this->wid; $i++) {
-            $text[] = "l71,-41l71,41";
+        for ($row = 1; $row <= $this->hgt; $row++) {
+            for ($col = 1; $col <= $this->wid; $col++) {
+                $cell_name = hexboard_make_cell_name($row-1, $col-1);
+                if ($this->visibility[$cell_name] == 0) {
+                    continue;
+                }
+                $top = $row == 1;
+                $bottom = $row == $this->hgt;
+                $left = $col == 1;
+                $right = $col == $this->wid;
+                $text[] = $this->draw_cell_edges($row, $col, $left, $right, $top, $bottom);
+            }
         }
-        $text[] = "\"/>";
-
-        $text[] = "  <path id=\"westgoal$this->hgt_suffix\" class=\"goalpath\" style=\"stroke:$this->HORIZ_COLOR; clip-path:url(#westclip$this->hgt_suffix);\" d=\"M-71,-41";
-        for ($j = 1; $j <= $this->hgt; $j++) {
-            $text[] = "v82l71,41";
-        }
-        $text[] = "\"/>";
         return implode("",$text);
     }
 
@@ -514,18 +507,6 @@ class T_SVG {
     private function fill_bbox()
     {
        return "<path fill=\"lightgray\" stroke=\"none\" d=\"M0,0v{$this->view_hgt}h{$this->view_wid}v-{$this->view_hgt}z\"/>";
-    }
-
-    private function goals()
-    {
-        $text = array();
-        $this->ij_to_xy(         1,         1); $x1 = $this->x; $y1 = $this->y;
-        $this->ij_to_xy($this->wid,$this->hgt); $x2 = $this->x; $y2 = $this->y;
-        $text[] = "<use xlink:href=\"#northgoal$this->wid_suffix\" transform=\"translate($x1,$y1)\"/>";
-        $text[] = "<use xlink:href=\"#northgoal$this->wid_suffix\" transform=\"translate($x2,$y2) rotate(180)\"/>";
-        $text[] = "<use xlink:href=\"#westgoal$this->hgt_suffix\" transform=\"translate($x1,$y1)\"/>";
-        $text[] = "<use xlink:href=\"#westgoal$this->hgt_suffix\" transform=\"translate($x2,$y2) rotate(180)\"/>";
-        return implode("",$text);
     }
 
     private function rows()  
@@ -617,13 +598,11 @@ class T_SVG {
         $text[] = "<svg width=\"$this->svg_wid$this->svg_unit_name\" height=\"$this->svg_hgt$this->svg_unit_name\" viewBox=\"0 0 $this->view_wid $this->view_hgt\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">";
         $text[] = "<defs>";
         $text[] = $this->style();
-        $text[] = $this->north_goal_clip_path();
-        $text[] = $this->west_goal_clip_path();
-        $text[] = $this->goal_defs();
+        $text[] = $this->edge_defs();
         $text[] = $this->starline_def();
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors entire rectangle for testing
-        $text[] = $this->goals();
+        $text[] = $this->draw_edges();
         $text[] = $this->rows();
         if ($this->grid_labels) $text[] = $this->draw_grid_labels();
         return implode("",$text);
