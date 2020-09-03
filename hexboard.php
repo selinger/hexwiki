@@ -17,7 +17,7 @@ class Board
     public $rows;  // number of rows, in the range 0, ..., 26
     public $cols;  // number of columns, in the range 0, ..., 26
     public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
-    public $visibility; // assign visibility to cell names. 1 = visible, 0 = not.
+    public $visible; // assign visibility to cell names. 1 = visible, 0 = not.
 
     // Board contents:
     public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
@@ -163,11 +163,11 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
-    $visibility = array();
+    $visible = array();
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
-            $visibility[$cell_name] = 1;
+            $visible[$cell_name] = 1;
         }
     }
 
@@ -175,7 +175,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->rows = $rows;
     $board->cols = $cols;
     $board->coord_mode = $coord_mode;
-    $board->visibility = $visibility;
+    $board->visible = $visible;
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
     $board->float = "";
@@ -247,9 +247,9 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
-    $visible = $args["visible"];
-    $visible_parts = explode(" ", $visible);
-    $visibility = array();
+    $visible_attrib = $args["visible"];
+    $visible_parts = explode(" ", $visible_attrib);
+    $visible = array();
     $sign = "";
     $first_sign = "";
     foreach ($visible_parts as $s) {
@@ -266,15 +266,15 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
                 $first_sign = "+";
                 $sign = "+";
             }
-            $visibility[$s] = $sign === "+" ? 1 : 0;
+            $visible[$s] = $sign === "+" ? 1 : 0;
         }
     }
-    $default_visibility = $first_sign === "-" ? 1 : 0;
+    $default_visible = $first_sign === "-" ? 1 : 0;
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
-            if (!array_key_exists($cell_name, $visibility)) {
-                $visibility[$cell_name] = $default_visibility;
+            if (!array_key_exists($cell_name, $visible)) {
+                $visible[$cell_name] = $default_visible;
             }
         }
     }
@@ -317,7 +317,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->rows = $rows;
     $board->cols = $cols;
     $board->coord_mode = $coord_mode;
-    $board->visibility = $visibility;
+    $board->visible = $visible;
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
     $board->float = $float;
@@ -354,7 +354,7 @@ class T_SVG {
     private $svg_wid,$svg_hgt;
     private $x,$y;
     private $grid_labels;
-    private $visibility;
+    private $visible;
     private $PADDING = 33;   // room for goals plus small safe zone of whitespace
     private $west_offset,$north_offset; 
     private $wid_suffix,$hgt_suffix;
@@ -366,7 +366,7 @@ class T_SVG {
         $this->y = 123 *           $j  + $this->north_offset -  41;
     }
 
-    public function __construct($board_wid,$board_hgt,$grid_labels,$visibility,$scale)
+    public function __construct($board_wid,$board_hgt,$grid_labels,$visible,$scale)
     {
         // $board_wid is column count, $board_hgt is row count
         // $grid_labels is true or false 
@@ -376,7 +376,7 @@ class T_SVG {
         $this->wid = $board_wid | 0;
         $this->hgt = $board_hgt | 0;
         $this->grid_labels = $grid_labels;
-        $this->visibility = $visibility;
+        $this->visible = $visible;
 
         $this->svg_142 = $scale | 0;
         if      ($this->svg_142 > 0 && strstr($scale,"px")) {
@@ -486,7 +486,7 @@ class T_SVG {
         for ($row = 1; $row <= $this->hgt; $row++) {
             for ($col = 1; $col <= $this->wid; $col++) {
                 $cell_name = hexboard_make_cell_name($row-1, $col-1);
-                if ($this->visibility[$cell_name] == 0) {
+                if ($this->visible[$cell_name] == 0) {
                     continue;
                 }
                 $top = $row == 1;
@@ -515,7 +515,7 @@ class T_SVG {
         for ($row = 1; $row <= $this->hgt; $row++) {
             for ($col = 1; $col <= $this->wid; $col++) {
                 $cell_name = hexboard_make_cell_name($row-1, $col-1);
-                if ($this->visibility[$cell_name] == 0) {
+                if ($this->visible[$cell_name] == 0) {
                     continue;
                 }
                 $this->ij_to_xy($col, $row);
@@ -619,14 +619,14 @@ function hexboard_make_board($board)
     $rows = $board->rows;
     $cols = $board->cols;
     $coord_mode = $board->coord_mode;
-    $visibility = $board->visibility;
+    $visible = $board->visible;
     $holdings = $board->holdings;
     $move_numbers = $board->move_numbers;
     $float = $board->float;
 
     $output = array();
 
-    $svg = new T_SVG($cols,$rows,$coord_mode != "hide",$visibility,"38px");
+    $svg = new T_SVG($cols,$rows,$coord_mode != "hide",$visible,"38px");
 
     if ($float == "left" || $float == "right"){
         $output[] = '<div class="t' . $float . '">';
@@ -639,7 +639,7 @@ function hexboard_make_board($board)
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
             $move_number = $move_numbers[$cell_name];
-            if ($visibility[$cell_name] == 0) {
+            if ($visible[$cell_name] == 0) {
                 continue;
             } else if ($holdings[$cell_name] == 1) {
                 $output[] = $svg->draw_circle($col + 1,
