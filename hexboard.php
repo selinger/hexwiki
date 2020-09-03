@@ -17,6 +17,7 @@ class Board
   public $rows;  // number of rows, in the range 0, ..., 26
   public $cols;  // number of columns, in the range 0, ..., 26
   public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
+  public $visibility; // assign visibility to cell names. 1 = visible, 0 = not.
 
   // Board contents:
   public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
@@ -162,10 +163,19 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
+    $visibility = array();
+    for ($row = 0; $row < $rows; $row++) {
+        for ($col = 0; $col < $cols; $col++) {
+            $cell_name = hexboard_make_cell_name($row,$col);
+	    $visibility[$cell_name] = 1;
+	}
+    }
+
     $board = new Board;
     $board->rows = $rows;
     $board->cols = $cols;
     $board->coord_mode = $coord_mode;
+    $board->visibility = $visibility;
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
     $board->float = "";
@@ -237,6 +247,37 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
+    $visible = $args["visible"];
+    $visible_parts = explode(" ", $visible);
+    $visibility = array();
+    $sign = "";
+    $first_sign = "";
+    foreach ($visible_parts as $s) {
+      if ($s[0] === "+" || $s[0] === "-") {
+	if ($first_sign === "") {
+	  $first_sign = $s[0];
+	}
+	$sign = $s[0];
+	$s = substr($s, 1);
+      }
+      if ($s == "") {
+      } else {
+	if ($first_sign === "") {
+	  $first_sign = "+";
+	  $sign = "+";
+	}
+	$visibility[$s] = $sign === "+" ? 1 : 0;
+      }
+    }
+    $default_visibility = $first_sign === "-" ? 1 : 0;
+    for ($row = 0; $row < $rows; $row++) {
+        for ($col = 0; $col < $cols; $col++) {
+            $cell_name = hexboard_make_cell_name($row,$col);
+	    if (!array_key_exists($cell_name, $visibility)) {
+	      $visibility[$cell_name] = $default_visibility;
+	    }
+	}
+    }
     $contents = $args["contents"];
     $contents_parts = explode(" ", $contents);
     $holdings = array();
@@ -276,6 +317,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->rows = $rows;
     $board->cols = $cols;
     $board->coord_mode = $coord_mode;
+    $board->visibility = $visibility;
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
     $board->float = $float;
@@ -626,6 +668,7 @@ function hexboard_make_board($board)
     $rows = $board->rows;
     $cols = $board->cols;
     $coord_mode = $board->coord_mode;
+    $visibility = $board->visibility;
     $holdings = $board->holdings;
     $move_numbers = $board->move_numbers;
     $float = $board->float;
@@ -645,7 +688,11 @@ function hexboard_make_board($board)
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
             $move_number = $move_numbers[$cell_name];
-            if ($holdings[$cell_name] == 1) {
+	    if ($visibility[$cell_name] == 0) {
+	      // For now, just mark invisible cells, rather than
+	      // removing them.
+                $output[] = $svg->draw_shade($col + 1,$row + 1);
+	    } else if ($holdings[$cell_name] == 1) {
                 $output[] = $svg->draw_circle($col + 1,
                                              $row + 1,
                                              T_SVG::P_VERT,
