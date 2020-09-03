@@ -353,7 +353,8 @@ class T_SVG {
     private $view_wid,$view_hgt;
     private $svg_wid,$svg_hgt;
     private $x,$y;
-    private $show_grid_labels;
+    private $grid_labels;
+    private $visibility;
     private $PADDING = 33;   // room for goals plus small safe zone of whitespace
     private $west_offset,$north_offset; 
     private $wid_suffix,$hgt_suffix;
@@ -365,7 +366,7 @@ class T_SVG {
         $this->y = 123 *           $j  + $this->north_offset -  41;
     }
 
-    public function __construct($board_wid,$board_hgt,$grid_labels,$scale)
+    public function __construct($board_wid,$board_hgt,$grid_labels,$visibility,$scale)
     {
         // $board_wid is column count, $board_hgt is row count
         // $grid_labels is true or false 
@@ -375,6 +376,7 @@ class T_SVG {
         $this->wid = $board_wid | 0;
         $this->hgt = $board_hgt | 0;
         $this->grid_labels = $grid_labels;
+        $this->visibility = $visibility;
 
         $this->svg_142 = $scale | 0;
         if      ($this->svg_142 > 0 && strstr($scale,"px")) {
@@ -537,37 +539,20 @@ class T_SVG {
         return implode("",$text);
     }
 
-    private function perimeter()  
-    {
-        $text = array();
-        $this->ij_to_xy(1,1);
-        $xx = $this->x - 71;
-        $yy = $this->y - 41;
-        // fill the board to remove any intruding portions of the goal strokes
-        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"M$xx,$yy";
-        for ($j = 1; $j <= $this->hgt; $j++) $text[] = "v82l71,41";
-        for ($i = 1; $i <  $this->wid; $i++) $text[] = "l71,-41l71,41";
-        $text[] = "l71,-41";
-        for ($j = 1; $j <= $this->hgt; $j++) $text[] = "v-82l-71,-41";
-        for ($i = 1; $i <  $this->wid; $i++) $text[] = "l-71,41l-71,-41";
-        $text[] = "z\"/>";
-        return implode("",$text);
-    }
-
     private function rows()  
     {
         $text = array();
-        for ($j = 1; $j < $this->hgt; $j++) {
-            $this->ij_to_xy(1,$j);
-            $text[] = "<use xlink:href=\"#row$this->wid_suffix\" x=\"$this->x\" y=\"$this->y\"/>";
+        for ($row = 1; $row <= $this->hgt; $row++) {
+            for ($col = 1; $col <= $this->wid; $col++) {
+                $cell_name = hexboard_make_cell_name($row-1, $col-1);
+                if ($this->visibility[$cell_name] == 0) {
+                    continue;
+                }
+                $this->ij_to_xy($col, $row);
+                $xx = $this->x;
+                $yy = $this->y;
+                $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"M{$xx},{$yy}m-71,-41v82l71,41l71,-41v-82l-71-41z\"/>";
         }
-        if ($this->wid > 1) {
-            $this->ij_to_xy(2,$this->hgt);
-            $xx = $this->x - 71;
-            $yy = $this->y - 41;
-            $text[] = "<path class=\"bodypath\" d=\"M$xx,$yy";
-            for ($i = 2; $i < $this->wid; $i++) $text[] = "v82m142,-82";
-            $text[] = "v82\"/>";
         }
         return implode("",$text);
     }
@@ -651,7 +636,6 @@ class T_SVG {
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors entire rectangle for testing
         $text[] = $this->goals();
-        $text[] = $this->perimeter();
         $text[] = $this->rows();
         if ($this->grid_labels) $text[] = $this->draw_grid_labels();
         return implode("",$text);
@@ -675,7 +659,7 @@ function hexboard_make_board($board)
 
     $output = array();
 
-    $svg = new T_SVG($cols,$rows,$coord_mode != "hide","38px");
+    $svg = new T_SVG($cols,$rows,$coord_mode != "hide",$visibility,"38px");
 
     if ($float == "left" || $float == "right"){
         $output[] = '<div class="t' . $float . '">';
@@ -689,9 +673,7 @@ function hexboard_make_board($board)
             $cell_name = hexboard_make_cell_name($row,$col);
             $move_number = $move_numbers[$cell_name];
 	    if ($visibility[$cell_name] == 0) {
-	      // For now, just mark invisible cells, rather than
-	      // removing them.
-                $output[] = $svg->draw_shade($col + 1,$row + 1);
+                continue;
 	    } else if ($holdings[$cell_name] == 1) {
                 $output[] = $svg->draw_circle($col + 1,
                                              $row + 1,
