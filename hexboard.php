@@ -912,3 +912,259 @@ function hexboard_extract_move_number($s)
     }
 }
 
+// ----------------------------------------------------------------------
+// Some functions for computing sets of points on a grid.
+
+class PointSet {
+    // This class represents a subset of an integer grid of width x
+    // height points. Each point is referenced by a pair of
+    // coordinates (x,y), where 0 <= x < width and 0 <= y < height.
+    // We provide functions for constructing new sets (say as
+    // singletons, straight lines connecting two points, or by
+    // "filling" an outline), and also for operations such as union
+    // and intersection.
+    private $width;
+    private $height;
+    private $points;
+
+    // Construct an empty set of the given dimensions.
+    public function __construct($width, $height) {
+        $this->width = $width;
+        $this->height = $height;
+        $this->points = array ();
+    }
+
+    private function string_of_point($x, $y) {
+        return "{$x},{$y}";
+    }
+
+    private function point_of_string($s) {
+        $parts = explode(",", $s);
+        return array( "x" => $parts[0], "y" => $parts[1] );
+    }
+
+    private function add_index($s) {
+        $this->points[$s] = 1;
+    }
+    
+    private function remove_index($s) {
+        unset($this->points[$s]);
+    }
+    
+    private function add_point($x, $y) {
+        $this->add_index(PointSet::string_of_point($x, $y));
+    }
+    
+    private function remove_point($x, $y) {
+        $this->remove_index(PointSet::string_of_point($x, $y));
+    }
+
+    private function is_member($x, $y) {
+        return $this->points[PointSet::string_of_point($x, $y)] == 1;
+    }
+
+    private function toggle_point($x, $y) {
+        if ($this->is_member($x, $y)) {
+            $this->remove_point($x, $y);
+        } else {
+            $this->add_point($x, $y);
+        }
+    }
+    
+    // for debugging
+    public function __toString() {
+        $str = array();
+        foreach ($this->points as $p => $v) {
+            $str[] = "({$p})";
+        }
+        return "{" . implode(", ", $str) . "}";
+    }
+
+    // Construct a new empty set.
+    public function emptyset() {
+        $set = new PointSet($this->width, $this->height);
+        return $set;
+    }
+
+    // Construct a new singleton set.
+    public function singleton($x, $y) {
+        $set = $this->emptyset();
+        $set->add_point($x, $y);
+        return $set;
+    }
+    
+    // Add all the elements of the given set to the current set.
+    public function union($set) {
+        foreach ($set->points as $p => $v) {
+            $this->add_index($p);
+        }
+    }
+
+    // Remove all the elements of the given set from the current set.
+    public function subtract($set) {
+        foreach ($set->points as $p => $v) {
+            $this->remove_index($p);
+        }
+    }
+
+    // Construct a copy of the current set.
+    public function copy() {
+        $set = $this->emptyset();
+        $set->union($this);
+        return $set;
+    }
+
+    // Construct the straight line segment connecting two points.  We
+    // use integer arithmetic to ensure that only points that lie
+    // exactly on the line segment are included (not nearby points).
+    public function line($x0, $y0, $x1, $y1) {
+        $set = $this->emptyset();
+        $set->add_line($x0, $y0, $x1, $y1);
+        return $set;
+    }
+
+    // Similar to line(), but add line to the current set rather than
+    // constructing a new one.
+    private function add_line($x0, $y0, $x1, $y1) {
+        if ($x0 < $x1) {
+            $this->line_auxx($x0, $y0, $x1, $y1);
+        } else if ($x1 < $x0) {
+            $this->line_auxx($x1, $y1, $x0, $y0);
+        } else if ($y0 < $y1) {
+            $this->line_auxy($x0, $y0, $x1, $y1);
+        } else if ($y1 < $y0) {
+            $this->line_auxy($x1, $y1, $x0, $y0);
+        } else {
+            $this->add_point($x0, $y0);
+        }
+    }
+
+    // Similar to add_line(), but assume $x0 < $x1.
+    private function line_auxx($x0, $y0, $x1, $y1) {
+        $dx = $x1 - $x0;
+        $dy = $y1 - $y0;
+        for ($x=$x0; $x <= $x1; $x++) {
+            if ($dy * ($x - $x0) % $dx == 0) {
+                $y = $y0 + (int)((($x - $x0) * $dy) / $dx);
+                $this->add_point($x, $y);
+            }
+        }
+    }
+
+    // PHP 5 does not have a proper function for integer division. So
+    // we implement one here. Calculates floor(num/den). den must not
+    // be 0.
+    private function intdiv($num, $den) {
+        if ($den < 0) {
+            $den = -$den;
+            $num = -$num;
+        }
+        $mod = $num % $den;
+        if ($mod < 0) {
+            $mod += $den;
+        }
+        return (int)(($num-$mod) / $den);
+    }
+
+    // Similar to add_line(), but assume $y0 < $y1.
+    private function line_auxy($x0, $y0, $x1, $y1) {
+        $dx = $x1 - $x0;
+        $dy = $y1 - $y0;
+        for ($y=$y0; $y <= $y1; $y++) {
+            if ($dx * ($y - $y0) % $dy == 0) {
+                $x = $x0 + $this->intdiv(($y - $y0) * $dx, $dy);
+                $this->add_point($x, $y);
+            }
+        }
+    }
+
+    // Construct a set by filling a polygon of points. Points that lie
+    // in the interior of the polygon (according to the odd winding
+    // number rule) and points that lie on the boundary are included.
+    public function fill($path) {
+        if (empty($path)) {
+            return $this->emptyset();
+        }
+        $fill = $this->emptyset();
+        $stroke = $this->emptyset();
+        $last = end($path);
+        $x0 = $last["x"];
+        $y0 = $last["y"];
+        foreach ($path as $p) {
+            $x1 = $p["x"];
+            $y1 = $p["y"];
+            $stroke->add_line($x0, $y0, $x1, $y1);
+            $fill->add_fill($x0, $y0, $x1, $y1);
+            $x0 = $x1;
+            $y0 = $y1;
+        }
+        $fill->fix_fill();
+        $fill->union($stroke);
+        return $fill;
+    }
+
+    // Update the "fill" structure with the line from (x0,y0) to
+    // (x1,y1).  This means: invert all points that are to the right
+    // of this line minus its topmost point.
+    private function add_fill($x0, $y0, $x1, $y1) {
+        if ($y0 <= $y1) {
+            $this->add_fill_aux($x0, $y0, $x1, $y1);
+        } else {
+            $this->add_fill_aux($x1, $y1, $x0, $y0);
+        }
+    }
+
+    // Like add_fill, but also assume $y0 <= $y1.
+    private function add_fill_aux($x0, $y0, $x1, $y1) {
+        $dx = $x1 - $x0;
+        $dy = $y1 - $y0;
+        for ($y=$y0; $y<$y1; $y++) {
+            $x = $this->intdiv(($y-$y0)*$dx, $dy) + $x0 + 1;
+            $this->toggle_point($x, $y);
+        }
+    }
+
+    // For efficient filling, we store pixel differences, rather than
+    // pixels, during the filling process. The fix_fill function
+    // corrects for this.
+    private function fix_fill() {
+        // determine the bounding rectangle
+        $xmin = NULL;
+        $xmax = NULL;
+        $ymin = NULL;
+        $ymax = NULL;
+        foreach ($this->points as $p => $v) {
+            $xy = PointSet::point_of_string($p);
+            $x = $xy["x"];
+            $y = $xy["y"];
+            if ($xmin === NULL || $x < $xmin) {
+                $xmin = $x;
+            }
+            if ($xmax === NULL || $x > $xmax) {
+                $xmax = $x;
+            }
+            if ($ymin === NULL || $y < $ymin) {
+                $ymin = $y;
+            }
+            if ($ymax === NULL || $y > $ymax) {
+                $ymax = $y;
+            }
+        }
+        if ($xmin === NULL) {
+            return;
+        }
+        $set = $this->emptyset();
+        for ($y = $ymin; $y <= $ymax; $y++) {
+            $cur = false;
+            for ($x = $xmin; $x < $xmax; $x++) {
+                if ($this->is_member($x, $y)) {
+                    $cur = !$cur;
+                }
+                if ($cur) {
+                    $set->add_point($x, $y);
+                }
+            }
+        }
+        $this->points = $set->points;
+    }
+}
