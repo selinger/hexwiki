@@ -357,8 +357,8 @@ class T_SVG {
     // Adjustable sizes listed below are in viewport coordinate units.
     // Each hex cell is 142 units wide and 164 units tall.
 
-    private $HEX_EDGE_WIDTH = 5;
-    private $GOAL_EDGE_WIDTH = 30;
+    private $HEX_LINE_WIDTH = 5;
+    private $EDGE_LINE_WIDTH = 30;
     private $FILL_COLOR = "#f4f4f4";
     private $HEX_GRID_COLOR = "black";
     private $HORIZ_COLOR = "blue";
@@ -383,7 +383,7 @@ class T_SVG {
     private $x,$y;
     private $grid_labels;
     private $visible;
-    private $PADDING = 33;   // room for goals plus small safe zone of whitespace
+    private $PADDING = 33;   // room for edges plus small safe zone of whitespace
     private $west_offset, $north_offset; 
     private $xorigin, $yorigin;
     private $wid_suffix, $hgt_suffix;
@@ -472,7 +472,7 @@ class T_SVG {
         $bbox_wid =  71 * ($maxxoff - $minxoff + 2);
         $bbox_hgt = 123 * ($maxrow - $minrow + 1) + 41;
 
-        // wid/hgt in viewport coords includes space for labels, goals, margin
+        // wid/hgt in viewport coords includes space for labels, edges, margin
         $this->west_offset  = $this->PADDING + ($this->grid_labels ? 71 : 0);
         $this->north_offset = $this->PADDING + ($this->grid_labels ? 47 : 0);
         $this->xorigin = $this->west_offset - 71 * $minxoff;
@@ -489,8 +489,8 @@ class T_SVG {
     {
         $text = array();
         $text[] = "<style>";
-        $text[] = "  .goalpath  { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:$this->GOAL_EDGE_WIDTH; }";
-        $text[] = "  .bodypath  { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:$this->HEX_EDGE_WIDTH; stroke:$this->HEX_GRID_COLOR; }";
+        $text[] = "  .edgepath  { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:$this->EDGE_LINE_WIDTH; }";
+        $text[] = "  .bodypath  { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:$this->HEX_LINE_WIDTH; stroke:$this->HEX_GRID_COLOR; }";
         $text[] = "  .horizcirc { fill:$this->HORIZ_COLOR; stroke:$this->HORIZ_RING_COLOR; stroke-width:5; }";
         $text[] = "  .vertcirc { fill:$this->VERT_COLOR; stroke:$this->VERT_RING_COLOR; stroke-width:5; }";
         $text[] = "  .circlabel { fill:$this->CIRC_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:bold; text-anchor:middle; }";
@@ -521,10 +521,10 @@ class T_SVG {
         $text[] = "<clipPath id=\"clip01\"><path d=\"{$clip0x}{$clipx1}\"/></clipPath>";
         $text[] = "<clipPath id=\"clip10\"><path d=\"{$clip1x}{$clipx0}\"/></clipPath>";
         $text[] = "<clipPath id=\"clip11\"><path d=\"{$clip1x}{$clipx1}\"/></clipPath>";
-        $text[] = "<path id=\"edge00\" class=\"goalpath\" style=\"clip-path:url(#clip00);\" d=\"M-71,-41l71,-41l71,41\"/>";
-        $text[] = "<path id=\"edge01\" class=\"goalpath\" style=\"clip-path:url(#clip01);\" d=\"M-71,-41l71,-41l71,41\"/>";
-        $text[] = "<path id=\"edge10\" class=\"goalpath\" style=\"clip-path:url(#clip10);\" d=\"M-71,-41l71,-41l71,41\"/>";
-        $text[] = "<path id=\"edge11\" class=\"goalpath\" style=\"clip-path:url(#clip11);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge00\" class=\"edgepath\" style=\"clip-path:url(#clip00);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge01\" class=\"edgepath\" style=\"clip-path:url(#clip01);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge10\" class=\"edgepath\" style=\"clip-path:url(#clip10);\" d=\"M-71,-41l71,-41l71,41\"/>";
+        $text[] = "<path id=\"edge11\" class=\"edgepath\" style=\"clip-path:url(#clip11);\" d=\"M-71,-41l71,-41l71,41\"/>";
         return implode("",$text);
     }
 
