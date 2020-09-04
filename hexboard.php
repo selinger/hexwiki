@@ -16,10 +16,12 @@ class Board
     // Board geometry:
     public $rows;  // number of rows (height), in the range 0, ..., 26
     public $cols;  // number of columns (width), in the range 0, ..., 26
-    public $coord_mode; // show coordinates? "hide" = no, everything else = yes.
-    public $visible; // assign visibility to cell names. 1 = visible, 0 = not.
+    public $coords;  // show which coordinates? Assign 0, 1, 2 to
+                     // "left", "right", "top", "bottom". Undefined = 0.
+                     // 0 = none, 1 = only on visible cells, 2 = also on invisible cells.
     public $edges;   // which edges are visible? Assign true/false to
                      // "left", "right", "top", "bottom". Undefined = false.
+    public $visible; // assign visibility to cell names. 1 = visible, 0 = not.
 
     // Board contents:
     public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
@@ -43,7 +45,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $cols = 0;
     $holdings = array();
     $move_numbers = array();
-    $coord_mode = "hide";
+    $coords = array();
 
     $current_move = 1;
     $numbered = false;
@@ -156,7 +158,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $move_numbers[$cell_name] = hexboard_movenumber_row_element($contents[$i]);
             }
         } else if ($part == "Q1" || $part == "labels"){
-            $coord_mode = "lower";
+            $coords = array ("left" => 1, "top" => 1);
         }
     }
 
@@ -176,7 +178,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board = new Board;
     $board->rows = $rows;
     $board->cols = $cols;
-    $board->coord_mode = $coord_mode;
+    $board->coords = $coords;
     $board->visible = $visible;
     $board->edges = array ("left" => true, "top" => true, "right" => true, "bottom" => true);
     $board->holdings = $holdings;
@@ -292,8 +294,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     foreach ($edges_parts as $s) {
         if ($s == "") {
             continue;
-        }
-        if ($s == "hide") {
+        } else if ($s == "hide") {
             $edges = array ();
         } else if ($s == "all") {
             $edges["left"] = true;
@@ -305,16 +306,38 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         }
     }
 
+    $coords_attrib = $args["coords"];
+    if (trim($coords_attrib) == "") {
+        // set default
+        $coords_attrib = "top left";
+    }
+    $coords_parts = explode(" ", $coords_attrib);
+    $coords = array ();
+    $coords_val = 1;
+    foreach ($coords_parts as $s) {
+        if ($s == "") {
+            continue;
+        } else if ($s == "hide") {
+            $coords = array ();
+        } else if ($s == "partial") {
+            $coords_val = 1;
+        } else if ($s == "full") {
+            $coords_val = 2;
+        } else if ($s == "all") {
+            $coords["left"] = $coords_val;
+            $coords["right"] = $coords_val;
+            $coords["top"] = $coords_val;
+            $coords["bottom"] = $coords_val;
+        } else {
+            $coords[$s] = $coords_val;
+        }
+    }        
+
     $contents = $args["contents"];
     $contents_parts = explode(" ", $contents);
     $holdings = array();
     $move_numbers = array();
     $value = 0;
-
-    $coord_mode = $args["coords"];
-    if (!$coord_mode){
-        $coord_mode = "lower";
-    }
 
     foreach ($contents_parts as $s){
         if ($s == ""){
@@ -343,7 +366,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board = new Board;
     $board->rows = $rows;
     $board->cols = $cols;
-    $board->coord_mode = $coord_mode;
+    $board->coords = $coords;
     $board->visible = $visible;
     $board->edges = $edges;
     $board->holdings = $holdings;
@@ -381,12 +404,12 @@ class T_SVG {
     private $view_wid,$view_hgt;
     private $svg_wid,$svg_hgt;
     private $x,$y;
-    private $grid_labels;
     private $visible;
     private $PADDING = 33;   // room for edges plus small safe zone of whitespace
-    private $west_offset, $north_offset; 
+    private $west_offset, $north_offset, $east_offset, $south_offset;
     private $xorigin, $yorigin;
     private $wid_suffix, $hgt_suffix;
+    private $minrow, $maxrow, $mincol, $maxcol;
 
     // Calculate the viewport coordinates for the center of the
     // hexagon at cell coordinates ($row, $col). Note: cell
@@ -399,15 +422,14 @@ class T_SVG {
 
     public function __construct($board, $scale)
     {
-        // $grid_labels is true or false 
         // $scale is a string specifying rendered width (in px or mm)
         //  of each hex cell, e.g.:  "38px", "10mm"
 
         $this->wid = $board->cols | 0;
         $this->hgt = $board->rows | 0;
-        $this->grid_labels = $board->coord_mode != "hide";
         $this->visible = $board->visible;
         $this->edges = $board->edges;
+        $this->coords = $board->coords;
 
         $this->svg_142 = $scale | 0;
         if      ($this->svg_142 > 0 && strstr($scale,"px")) {
@@ -468,17 +490,32 @@ class T_SVG {
             $maxxoff = 0;
         }
 
+        $this->minrow = $minrow;
+        $this->maxrow = $maxrow;
+        $this->mincol = $mincol;
+        $this->maxcol = $maxcol;
+
+        if ($this->coords["left"] == 2) {
+            $minxoff = 2 * $mincol + $minrow;
+        }
+
+        if ($this->coords["right"] == 2) {
+            $maxxoff = 2 * $maxcol + $maxrow;
+        }
+
         // calculate wid/hgt of bounding box of vertices in the perimeter path
         $bbox_wid =  71 * ($maxxoff - $minxoff + 2);
         $bbox_hgt = 123 * ($maxrow - $minrow + 1) + 41;
 
         // wid/hgt in viewport coords includes space for labels, edges, margin
-        $this->west_offset  = $this->PADDING + ($this->grid_labels ? 71 : 0);
-        $this->north_offset = $this->PADDING + ($this->grid_labels ? 47 : 0);
+        $this->west_offset = $this->PADDING + ($this->coords["left"] ? 71 : 0);
+        $this->north_offset = $this->PADDING + ($this->coords["top"] ? 47 : 0);
+        $this->east_offset = $this->PADDING + ($this->coords["right"] ? 71 : 0);
+        $this->south_offset = $this->PADDING + ($this->coords["bottom"] ? 47 : 0);
         $this->xorigin = $this->west_offset - 71 * $minxoff;
         $this->yorigin = $this->north_offset - 123 * $minrow;
-        $this->view_wid = $bbox_wid + $this->west_offset  + $this->PADDING;
-        $this->view_hgt = $bbox_hgt + $this->north_offset + $this->PADDING;
+        $this->view_wid = $bbox_wid + $this->west_offset  + $this->east_offset;
+        $this->view_hgt = $bbox_hgt + $this->north_offset + $this->south_offset;
  
         // convert wid/hgt from viewpoint coords to svg units (mm or px)
         $this->svg_wid = ($this->view_wid * $this->svg_142 + 71) / 142 | 0;
@@ -496,7 +533,8 @@ class T_SVG {
         $text[] = "  .circlabel { fill:$this->CIRC_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:bold; text-anchor:middle; }";
         $text[] = "  .letterlabel { fill:$this->LETTER_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
         $text[] = "  .ilabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
-        $text[] = "  .jlabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }";
+        $text[] = "  .llabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }";
+        $text[] = "  .rlabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:start; }";
         $text[] = "</style>";
         return implode("",$text);
     }
@@ -663,21 +701,67 @@ class T_SVG {
     }
 
     private function draw_grid_labels() {
+        $alpha = 'abcdefghijklmnopqrstuvwxyz';
         $text = array();
-        for ($col = 0; $col < $this->wid; $col++) {
-            $this->ij_to_xy(-1, $col);
-            $xx = $this->x + 13;
-            $yy = $this->y + 18;
-            $alpha = 'abcdefghijklmnopqrstuvwxyz';
-            $file = $alpha[$col];
-            $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
+        if ($this->coords["top"]) {
+            for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
+                if ($this->coords["top"] == 1) {
+                    $cell_name = hexboard_make_cell_name($this->minrow, $col);
+                    if ($this->visible[$cell_name] == 0) {
+                        continue;
+                    }
+                }
+                $this->ij_to_xy($this->minrow-1, $col);
+                $xx = $this->x + 13;
+                $yy = $this->y + 30;
+                $file = $alpha[$col];
+                $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
+            }
         }
-        for ($row = 0; $row < $this->hgt; $row++) {
-            $this->ij_to_xy($row, -1);
-            $xx = $this->x + 20;
-            $yy = $this->y + 20;
-            $rank = $row + 1;
-            $text[] = "<text class=\"jlabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
+        if ($this->coords["bottom"]) {
+            for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
+                if ($this->coords["bottom"] == 1) {
+                    $cell_name = hexboard_make_cell_name($this->maxrow, $col);
+                    if ($this->visible[$cell_name] == 0) {
+                        continue;
+                    }
+                }
+                $this->ij_to_xy($this->maxrow+1, $col);
+                $xx = $this->x - 13;
+                $yy = $this->y + 10;
+                $file = $alpha[$col];
+                $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
+            }
+        }
+        if ($this->coords["left"]) {
+            for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
+                if ($this->coords["left"] == 1) {
+                    $cell_name = hexboard_make_cell_name($row, $this->mincol);
+                    if ($this->visible[$cell_name] == 0) {
+                        continue;
+                    }
+                }
+                $this->ij_to_xy($row, $this->mincol-1);
+                $xx = $this->x + 30;
+                $yy = $this->y + 20;
+                $rank = $row + 1;
+                $text[] = "<text class=\"llabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
+            }
+        }
+        if ($this->coords["right"]) {
+            for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
+                if ($this->coords["right"] == 1) {
+                    $cell_name = hexboard_make_cell_name($row, $this->maxcol);
+                    if ($this->visible[$cell_name] == 0) {
+                        continue;
+                    }
+                }
+                $this->ij_to_xy($row, $this->maxcol+1);
+                $xx = $this->x - 30;
+                $yy = $this->y + 20;
+                $rank = $row + 1;
+                $text[] = "<text class=\"rlabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
+            }
         }
         return implode("",$text);
     }
@@ -697,7 +781,7 @@ class T_SVG {
         $text[] = $this->draw_edges();
         $text[] = $this->rows();
         $text[] = "</g>";
-        if ($this->grid_labels) $text[] = $this->draw_grid_labels();
+        $text[] = $this->draw_grid_labels();
         return implode("",$text);
     }
 
@@ -711,7 +795,7 @@ function hexboard_make_board($board)
 {
     $rows = $board->rows;
     $cols = $board->cols;
-    $coord_mode = $board->coord_mode;
+    $coords = $board->coords;
     $visible = $board->visible;
     $edges = $board->edges;
     $holdings = $board->holdings;
