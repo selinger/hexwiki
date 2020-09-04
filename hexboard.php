@@ -359,7 +359,7 @@ class T_SVG {
 
     private $HEX_EDGE_WIDTH = 5;
     private $GOAL_EDGE_WIDTH = 30;
-    private $FILL_COLOR = "white";
+    private $FILL_COLOR = "#f4f4f4";
     private $HEX_GRID_COLOR = "black";
     private $HORIZ_COLOR = "blue";
     private $HORIZ_RING_COLOR = "black";
