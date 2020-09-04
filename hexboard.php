@@ -272,7 +272,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             $visible[$s] = $sign === "+" ? 1 : 0;
         }
     }
-    $default_visible = $first_sign === "-" ? 1 : 0;
+    $default_visible = $first_sign === "+" ? 0 : 1;
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
