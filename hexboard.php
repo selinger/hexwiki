@@ -454,6 +454,15 @@ class T_SVG {
         return implode("",$text);
     }
 
+    private function shadow_def()
+    {
+        $text = array();
+        $text[] = "<filter id=\"shadow\" width=\"200%\" height=\"200%\">";
+        $text[] = "<feDropShadow dx=\"10\" dy=\"20\" stdDeviation=\"10\" flood-color=\"gray\" flood-opacity=\"0.5\"/>";
+        $text[] = "</filter>";
+        return implode("",$text);
+    }
+
     private function edge_defs()
     {
         $text = array();
@@ -542,6 +551,7 @@ class T_SVG {
     private function rows()  
     {
         $text = array();
+        $path = array();
         for ($row = 0; $row < $this->hgt; $row++) {
             for ($col = 0; $col < $this->wid; $col++) {
                 $cell_name = hexboard_make_cell_name($row, $col);
@@ -549,11 +559,13 @@ class T_SVG {
                     continue;
                 }
                 $this->ij_to_xy($row, $col);
-                $xx = $this->x;
-                $yy = $this->y;
-                $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"M{$xx},{$yy}m-71,-41v82l71,41l71,-41v-82l-71-41z\"/>";
+                $xx = $this->x - 71;
+                $yy = $this->y - 41;
+                $path[] = "M{$xx},{$yy}v82l71,41l71,-41v-82l-71-41z";
             }
         }
+        $p = implode("", $path);
+        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" filter=\"url(#shadow)\" d=\"{$p}\"/>";
         return implode("",$text);
     }
 
@@ -629,12 +641,15 @@ class T_SVG {
         $text[] = "<svg width=\"$this->svg_wid$this->svg_unit_name\" height=\"$this->svg_hgt$this->svg_unit_name\" viewBox=\"0 0 $this->view_wid $this->view_hgt\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">";
         $text[] = "<defs>";
         $text[] = $this->style();
+        $text[] = $this->shadow_def();
         $text[] = $this->edge_defs();
         $text[] = $this->starline_def();
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors entire rectangle for testing
+        $text[] = "<g>";
         $text[] = $this->draw_edges();
         $text[] = $this->rows();
+        $text[] = "</g>";
         if ($this->grid_labels) $text[] = $this->draw_grid_labels();
         return implode("",$text);
     }
