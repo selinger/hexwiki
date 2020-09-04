@@ -378,7 +378,12 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 
 class T_SVG {
     // Adjustable sizes listed below are in viewport coordinate units.
-    // Each hex cell is 142 units wide and 164 units tall.
+    // Each hex cell is 142 units wide and 164 units tall. These
+    // numbers are 2*71 and 4*41. The fraction 71/41 arises in the
+    // continued fraction expansion of sqrt(3). It follows that the
+    // units 142 and 164 yield an unreasonably good approximation of a
+    // true regular hexgon (the distortion is less than 0.02 percent,
+    // or about 1 in 5000).
 
     private $HEX_LINE_WIDTH = 5;
     private $EDGE_LINE_WIDTH = 30;
