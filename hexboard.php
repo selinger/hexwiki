@@ -384,16 +384,17 @@ class T_SVG {
     private $grid_labels;
     private $visible;
     private $PADDING = 33;   // room for goals plus small safe zone of whitespace
-    private $west_offset,$north_offset; 
-    private $wid_suffix,$hgt_suffix;
+    private $west_offset, $north_offset; 
+    private $xorigin, $yorigin;
+    private $wid_suffix, $hgt_suffix;
 
     // Calculate the viewport coordinates for the center of the
     // hexagon at cell coordinates ($row, $col). Note: cell
     // coordinates are 0-based.
     private function ij_to_xy($row, $col) 
     {
-        $this->x =  71 * (2 * $col + $row) + $this-> west_offset + 71; 
-        $this->y = 123 *             $row  + $this->north_offset + 82;
+        $this->x =  71 * (2 * $col + $row) + $this->xorigin + 71; 
+        $this->y = 123 *             $row  + $this->yorigin + 82;
     }
 
     public function __construct($board, $scale)
@@ -423,13 +424,59 @@ class T_SVG {
         $this->wid_suffix = "_{$this->wid}w";
         $this->hgt_suffix = "_{$this->hgt}h";
 
+        // Calculate bounding box of the cell area, based on what is
+        // actually visible.
+        $minrow = NULL;
+        $maxrow = NULL;
+        $mincol = NULL;
+        $maxcol = NULL;
+        $minxoff = NULL;
+        $maxxoff = NULL;
+        for ($row = 0; $row < $this->hgt; $row++) {
+            for ($col = 0; $col < $this->wid; $col++) {
+                $cell_name = hexboard_make_cell_name($row, $col);
+                if ($this->visible[$cell_name] == 0) {
+                    continue;
+                }
+                $xoff = 2 * $col + $row;
+                if ($minrow === NULL || $row < $minrow) {
+                    $minrow = $row;
+                }
+                if ($maxrow === NULL || $row > $maxrow) {
+                    $maxrow = $row;
+                }
+                if ($mincol === NULL || $col < $mincol) {
+                    $mincol = $col;
+                }
+                if ($maxcol === NULL || $col > $maxcol) {
+                    $maxcol = $col;
+                }
+                if ($minxoff === NULL || $xoff < $minxoff) {
+                    $minxoff = $xoff;
+                }
+                if ($maxxoff === NULL || $xoff > $maxxoff) {
+                    $maxxoff = $xoff;
+                }
+            }
+        }
+        if ($minrow === NULL) {
+            $minrow = 0;
+            $maxrow = 0;
+            $mincol = 0;
+            $maxcol = 0;
+            $minxoff = 0;
+            $maxxoff = 0;
+        }
+
         // calculate wid/hgt of bounding box of vertices in the perimeter path
-        $bbox_wid =  71 * ($this->wid * 2 + $this->hgt - 1);
-        $bbox_hgt = 123 * $this->hgt + 41;
+        $bbox_wid =  71 * ($maxxoff - $minxoff + 2);
+        $bbox_hgt = 123 * ($maxrow - $minrow + 1) + 41;
 
         // wid/hgt in viewport coords includes space for labels, goals, margin
-        $this-> west_offset = $this->PADDING + ($this->grid_labels ? 71 : 0);
+        $this->west_offset  = $this->PADDING + ($this->grid_labels ? 71 : 0);
         $this->north_offset = $this->PADDING + ($this->grid_labels ? 47 : 0);
+        $this->xorigin = $this->west_offset - 71 * $minxoff;
+        $this->yorigin = $this->north_offset - 123 * $minrow;
         $this->view_wid = $bbox_wid + $this->west_offset  + $this->PADDING;
         $this->view_hgt = $bbox_hgt + $this->north_offset + $this->PADDING;
  
