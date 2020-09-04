@@ -867,65 +867,6 @@ function hexboard_make_board($board)
     return implode("",$output);
 }
 
-function hexboard_make_board_prev($rows, $cols, $holdings, $move_numbers, $coord_mode)
-{
-    $output = array();
-
-    $output[] = '<table border="0" cellspacing="0" cellpadding="0">';
-
-    $output[] = '<tr><td colspan="2"></td>';
-    for ($col = 0; $col < $cols; $col++){
-        $output[] = hexboard_column_header($col, $cols, $coord_mode);
-    }
-    $output[] = '</tr>';
-
-    $output[] = '<tr><td colspan="2" style="line-height: 6px"><img src="/img/pixel.gif"></td>';
-    for ($col = 0; $col < $cols; $col++){
-        $output[] = '<td style="line-height: 6px"><img src="/img/top1.gif" style="vertical-align: bottom"></td>';
-        $output[] = '<td style="line-height: 6px"><img src="/img/top2.gif" style="vertical-align: bottom"></td>';
-    }
-    $output[] = '</tr>';
-
-    for ($row = 0; $row < $rows; $row++){
-        $output[] = '<tr>';
-        $output[] = hexboard_row_header($row, $coord_mode);
-
-        if ($row > 0){
-            $output[] = '<td><img src="/img/lefte.gif"></td>';
-        } else {
-            $output[] = '<td><img src="/img/pixel.gif" width="19" height="32"></td>';
-        }
-
-        for ($col = 0; $col < $cols; $col++){
-            $cell_name = hexboard_make_cell_name($row, $col);
-            if ($holdings[$cell_name] == 1){
-                $output[] = hexboard_board_cell("red", $move_numbers[$cell_name]);
-            } else if ($holdings[$cell_name] == 2){
-                $output[] = hexboard_board_cell("blue", $move_numbers[$cell_name]);
-            } else {
-                $output[] = hexboard_board_cell("empty", $move_numbers[$cell_name]);
-            }
-        }
-
-        if ($row < $rows - 1){
-            $output[] = '<td><img src="/img/righte.gif"></td>';
-        } else {
-            $output[] = '<td><img src="/img/right0.gif"></td>';
-        }
-        $output[] = '</tr>';
-    }
-
-    $output[] = '<tr><td colspan="' . ($rows+1) . '">';
-    for ($col = 0; $col < $cols; $col++){
-        $output[] = '<td colspan="2"><img src="/img/bot.gif" style="vertical-align: top"></td>';
-    }
-    $output[] = '</tr>';
-
-    $output[] = '</table>';
-
-    return implode("", $output);
-}
-
 define("hexboard_column_names", "abcdefghijklmnopqrstuvwxyz");
 
 function hexboard_column_name($col)
@@ -936,29 +877,6 @@ function hexboard_column_name($col)
 function hexboard_make_cell_name($row, $col)
 {
     return hexboard_column_name($col) . ($row + 1);
-}
-
-function hexboard_column_header($col, $cols, $mode)
-{
-    return '<td colspan="2">' . ($mode == "hide" ? '' : hexboard_column_name($col)) . '</td>';
-}
-
-function hexboard_row_header($row, $mode)
-{
-    return '<td align="right" colspan="' . ($row+1) . '">' . ($mode == "hide" ? '' : ($row+1)) . '</td>';
-}
-
-function hexboard_board_cell($value, $move_number)
-{
-    if (!$move_number){
-        $move_number = "";
-    }
-
-    if ($value == "empty" && $move_number){
-        $value = "";
-    }
-
-    return '<td colspan="2"><img src="/img/' . $value . $move_number . '.gif"></td>';
 }
 
 function hexboard_extract_cell($s)
