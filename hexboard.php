@@ -9,6 +9,542 @@ function hexboardInit( Parser $parser ) {
     return true;
 }
 
+// ----------------------------------------------------------------------
+// * General purpose
+
+// We provide some general-purpose functions that are either missing
+// or broken in PHP 5.
+class G
+{
+    // PHP 5 lacks a proper function for integer division, and using
+    // (int)($num/$den) and hoping for the best makes me
+    // uneasy. 
+    // 
+    // Calculate floor($num/$den) as an exact integer value. Note:
+    // always rounding down, not towards zero. The denominator must
+    // not be 0.
+    public function intdiv($num, $den) {
+        if ($den < 0) {
+            $den = -$den;
+            $num = -$num;
+        }
+        $mod = $num % $den;
+        if ($mod < 0) {
+            $mod += $den;
+        }
+        return (int)(($num-$mod) / $den);
+    }
+
+    // A mathematically accurate modulo function. The returned modulus
+    // is >= 0.
+    public function intmod($num, $den) {
+        if ($den < 0) {
+            $den = -$den;
+        }
+        $mod = $num % $den;
+        if ($mod < 0) {
+            $mod += $den;
+        }
+        return $mod;
+    }
+
+    // The substr function in PHP 5 is broken: it returns false
+    // instead of "" when extracting the last 0 characters of a
+    // string.
+    public function substr($string, $start, $length = NULL) {
+        if ($length === NULL) {
+            $s = substr($string, $start);
+        } else {
+            $s = substr($string, $start, $length);
+        }
+        return is_string($s) ? $s : "";
+    }
+}
+
+// ----------------------------------------------------------------------
+// * Data structures
+
+// The code is organized into a frontend (which parses the <hex> and
+// <hexboard> tags) and a backend (which generates the SVG output).
+// Some data structures and functions that are common to both frontend
+// and backend are defined here.
+
+// ----------------------------------------------------------------------
+// ** Naming of rows and columns
+
+// Internally, we use (x,y) to denote the Hex cell at column x and row
+// y, both zero-based. For example, a1 = (0,0), a2 = (0,1). The
+// following functions convert between coordinates and their
+// human-readable string representation.
+
+function hex_row_to_string ($y) {
+    return (string)($y + 1);
+}
+
+function hex_row_from_string ($s) {
+    return (int)$s - 1;
+}
+
+// Although we limit the size of the Hex board to 26 x 26, it is good
+// not to hardwire this limitation in the code. We use the following
+// naming scheme for columns: a..z, aa..zz, aaa..zzz, and so on.
+function hex_col_to_string ($x) {
+    if ($x < 0) {
+        return "!" . hex_col_to_string(-1-$x);
+    } else if ($x < 26) {
+        return chr(97 + $x);
+    } else {
+        $rest = hex_col_to_string(G::intdiv($x, 26) - 1);
+        $last = hex_col_to_string($x % 26);
+        return $rest . $last;
+    }
+}
+
+// The inverse of hex_col_to_string(). The input must be well-formed,
+// or else we return NULL.
+function hex_col_from_string ($s) {
+    if ($s[0] === "!") {
+        return -1 - hex_col_from_string(G::substr($s, 1));
+    }
+    $len = strlen($s);
+    $acc = -1;
+    for ($i = 0; $i < $len; $i++) {
+        $o = ord($s[$i]);
+        if ($o >= ord("a") && $o <= ord("z")) {
+            $v = $o - ord("a");
+        } else if ($o >= ord("A") && $o <= ord("Z")) {
+            $v = $o - ord("A");
+        } else {
+            return NULL;
+        }
+        $acc = ($acc + 1) * 26 + $v;
+    }
+    return $acc;
+}
+
+// ----------------------------------------------------------------------
+// ** Points.
+
+// A point (x,y) represents a location on an integer grid. When
+// identifying points with Hex cells, the points are zero-based and list 
+// column before row. In other words, a1 = (0,0), a2 = (0,1), b1 = (1,0).
+class Point
+{
+    public $x;
+    public $y;
+
+    public function __construct($x, $y) {
+        $this->x = $x;
+        $this->y = $y;
+    }
+
+    public function __toString() {
+        return "({$this->x},{$this->y})";
+    }
+
+    // Convert a point to a string, to be used as an array index.
+    // The representation is optimized for simplicity, not readability.
+    public function toIndex() {
+        return "{$this->x},{$this->y}";
+    }
+
+    // The inverse of toIndex(). The input string must be well-formed.
+    public function fromIndex($s) {
+        $parts = explode(",", $s);
+        $x = (int)$parts[0];
+        $y = (int)$parts[1];
+        return new Point((int)$parts[0], (int)$parts[1]);
+    }
+
+    // Convert a point to a Hex cell name, e.g., in the format a1.
+    public function toCellName() {
+        $col = hex_col_to_string($this->x);
+        $row = hex_row_to_string($this->y);
+        return "{$col}{$row}";
+    }
+
+    // Convert a Hex cell name to a point. Must be well-formed, or
+    // else we return NULL.
+    public function fromCellName($s) {
+        $len = strlen($s);
+        for ($i = 0; $i < $len; $i++) {
+            $c = $s[$i];
+            if (ord($c) < ord("a") || ord($c) > ord("z")) {
+                break;
+            }
+        }
+        if ($i == 0) {
+            return NULL;
+        }
+        for ($j = $i; $j < $len; $j++) {
+            $c = $s[$j];
+            if (ord($c) < ord("0") || ord($c) > ord("9")) {
+                break;
+            }
+        }
+        if ($j == $i || $j < $len) {
+            return NULL;
+        }
+        $col = G::substr($s, 0, $i);
+        $row = G::substr($s, $i, $j-$i);
+        $x = hex_col_from_string($col);
+        $y = hex_row_from_string($row);
+        return new Point($x, $y);
+    }
+}
+
+// ----------------------------------------------------------------------
+// Point maps
+
+// A PointMap is a key-value dictionary where the keys are Points.
+class PointMap
+{
+    private $points;  // an array of values.
+    private $default; // the default value to use when not set.
+
+    public function __construct($default) {
+        $this->points = array ();
+        $this->default = $default;
+    }
+
+    // Reset the map to empty.
+    public function reset() {
+        $this->points = array ();
+    }
+
+    // Insert a key-value pair into the map.
+    public function insert($p, $val) {
+        $this->insert_index($p->toIndex(), $val);
+    }
+
+    private function insert_index($s, $val) {
+        $this->points[$s] = $val;
+    }
+
+    // Delete a key from the map.
+    public function delete($p) {
+        $this->delete_index($p->toIndex());
+    }
+
+    private function delete_index($s) {
+        unset($this->points[$s]);
+    }
+    
+    // Check whether a key is a member of the map.
+    public function member($p) {
+        return $this->member_index($p->toIndex());
+    }
+
+    private function member_index($s) {
+        return array_key_exists($s, $this->points);
+    }
+   
+    // Look up the value associated with a key. Return the default
+    // value if none is present.
+    public function lookup($p) {
+        return $this->lookup_index($p->toIndex());
+    }
+
+    private function lookup_index($s) {
+        if ($this->member_index($s)) {
+            return $this->points[$s];
+        } else {
+            return $this->default;
+        }
+    }
+
+    // Return an array of all of the map's keys.
+    public function keys() {
+        $keys = array ();
+        foreach ($this->points as $idx => $v) {
+            $keys[] = Point::fromIndex($idx);
+        }
+        return $keys;
+    }
+
+    public function __toString() {
+        $text = array ();
+        foreach ($this->keys() as $p) {
+            $v = $this->lookup($p);
+            $text[] = "{$p} => {$v}";
+        }
+        return "{" . implode(", ", $text) . "}";
+    }
+}
+
+// ----------------------------------------------------------------------
+// ** Sets of points
+
+// A PointSet is a finite set of Points. It is implemented as a
+// PointMap whose only possible value is "1".
+class PointSet extends PointMap {
+    // Construct an empty set.
+    public function __construct() {
+        parent::__construct(0);
+    }
+
+    public function add($p) {
+        $this->insert($p, 1);
+    }
+
+    private function add_point($x, $y) {
+        $this->add(new Point($x, $y));
+    }
+    
+    private function remove_point($x, $y) {
+        $this->delete(new Point($x, $y));
+    }
+
+    private function is_member($x, $y) {
+        return $this->member(new Point($x, $y));
+    }
+
+    public function members() {
+        return $this->keys();
+    }
+
+    private function toggle_point($x, $y) {
+        if ($this->is_member($x, $y)) {
+            $this->remove_point($x, $y);
+        } else {
+            $this->add_point($x, $y);
+        }
+    }
+    
+    public function __toString() {
+        $text = array ();
+        foreach ($this->keys() as $p) {
+            $text[] = "{$p}";
+        }
+        return "{" . implode(", ", $text) . "}";
+    }
+
+    // Construct a new empty set.
+    public function emptyset() {
+        return new PointSet();
+    }
+
+    // Construct a new singleton set.
+    public function singleton($x, $y) {
+        $set = new PointSet();
+        $set->add_point($x, $y);
+        return $set;
+    }
+
+    // Construct the rectangle [0..w) x [0..h).
+    public function rectangle($w, $h) {
+        $set = new PointSet();
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $set->add_point($x, $y);
+            }
+        }
+        return $set;
+    }
+    
+    // Add all the elements of the given set to the current set.
+    public function union($set) {
+        foreach ($set->members() as $p) {
+            $this->add($p);
+        }
+    }
+
+    // Remove all the elements of the given set from the current set.
+    public function difference($set) {
+        foreach ($set->members() as $p) {
+            $this->delete($p);
+        }
+    }
+
+    // Intersect the current set with the given set.
+    public function intersection($set) {
+        $oldpoints = $this->members();
+        $this->reset();
+        foreach ($oldpoints as $p) {
+            if ($set->member($p)) {
+                $this->add($p);
+            }
+        }
+    }
+
+    // Set operations.
+    const UNION = 0;
+    const DIFFERENCE = 1;
+    const INTERSECTION = 2;
+
+    // Apply the given operation.
+    public function operation($op, $set) {
+        switch ($op) {
+        case PointSet::UNION:
+            $this->union($set);
+            break;
+        case PointSet::DIFFERENCE:
+            $this->difference($set);
+            break;
+        case PointSet::INTERSECTION:
+            $this->intersection($set);
+            break;
+        }
+    }
+
+    // Construct the straight line segment connecting two points. We
+    // use integer arithmetic to ensure that only points that lie
+    // exactly on the line segment are included (not nearby points).
+    public function line($x0, $y0, $x1, $y1) {
+        $set = new PointSet();
+        $set->add_line($x0, $y0, $x1, $y1);
+        return $set;
+    }
+
+    // Similar to line(), but add line to the current set rather than
+    // constructing a new one.
+    public function add_line($x0, $y0, $x1, $y1) {
+        if ($x0 < $x1) {
+            $this->line_auxx($x0, $y0, $x1, $y1);
+        } else if ($x1 < $x0) {
+            $this->line_auxx($x1, $y1, $x0, $y0);
+        } else if ($y0 < $y1) {
+            $this->line_auxy($x0, $y0, $x1, $y1);
+        } else if ($y1 < $y0) {
+            $this->line_auxy($x1, $y1, $x0, $y0);
+        } else {
+            $this->add_point($x0, $y0);
+        }
+    }
+
+    // Similar to add_line(), but assume $x0 < $x1.
+    private function line_auxx($x0, $y0, $x1, $y1) {
+        $dx = $x1 - $x0;
+        $dy = $y1 - $y0;
+        for ($x=$x0; $x <= $x1; $x++) {
+            if ($dy * ($x - $x0) % $dx == 0) {
+                $y = $y0 + G::intdiv(($x - $x0) * $dy, $dx);
+                $this->add_point($x, $y);
+            }
+        }
+    }
+
+    // Similar to add_line(), but assume $y0 < $y1.
+    private function line_auxy($x0, $y0, $x1, $y1) {
+        $dx = $x1 - $x0;
+        $dy = $y1 - $y0;
+        for ($y=$y0; $y <= $y1; $y++) {
+            if ($dx * ($y - $y0) % $dy == 0) {
+                $x = $x0 + G::intdiv(($y - $y0) * $dx, $dy);
+                $this->add_point($x, $y);
+            }
+        }
+    }
+
+    // Construct a set by joining the given points with lines.
+    public function multiline($path) {
+        $len = count($path);
+        if ($len == 0) {
+            return new PointSet();
+        }
+        $x0 = $path[0]->x;
+        $y0 = $path[0]->y;
+        $set = PointSet::singleton($x0, $y0);
+        for ($i = 1; $i < $len; $i++) {
+            $x1 = $path[$i]->x;
+            $y1 = $path[$i]->y;
+            $set->add_line($x0, $y0, $x1, $y1);
+            $x0 = $x1;
+            $y0 = $y1;
+        }
+        return $set;        
+    }
+
+    // Construct a set by filling a polygon of points. Points that lie
+    // in the interior of the polygon (according to the odd winding
+    // number rule) and points that lie on the boundary are included.
+    public function fill($path) {
+        if (empty($path)) {
+            return new PointSet();
+        }
+        $fill = new PointSet();
+        $stroke = new PointSet();
+        $last = end($path);
+        $x0 = $last->x;
+        $y0 = $last->y;
+        foreach ($path as $p) {
+            $x1 = $p->x;
+            $y1 = $p->y;
+            $stroke->add_line($x0, $y0, $x1, $y1);
+            $fill->add_fill($x0, $y0, $x1, $y1);
+            $x0 = $x1;
+            $y0 = $y1;
+        }
+        $fill->fix_fill($stroke);
+        return $stroke;
+    }
+
+    // Update the "fill" structure with the line from (x0,y0) to
+    // (x1,y1).  This means: invert all points that are to the right
+    // of this line minus its topmost point.
+    private function add_fill($x0, $y0, $x1, $y1) {
+        if ($y0 <= $y1) {
+            $this->add_fill_aux($x0, $y0, $x1, $y1);
+        } else {
+            $this->add_fill_aux($x1, $y1, $x0, $y0);
+        }
+    }
+
+    // Like add_fill, but also assume $y0 <= $y1.
+    private function add_fill_aux($x0, $y0, $x1, $y1) {
+        $dx = $x1 - $x0;
+        $dy = $y1 - $y0;
+        for ($y=$y0; $y<$y1; $y++) {
+            $x = G::intdiv(($y-$y0)*$dx, $dy) + $x0 + 1;
+            $this->toggle_point($x, $y);
+        }
+    }
+
+    // For efficient filling, we store pixel differences, rather than
+    // pixels, during the filling process. The fix_fill function
+    // corrects for this, and adds the resulting set of points to $set.
+    private function fix_fill($set) {
+        // determine the bounding rectangle
+        $xmin = NULL;
+        $xmax = NULL;
+        $ymin = NULL;
+        $ymax = NULL;
+        foreach ($this->members() as $p) {
+            $x = $p->x;
+            $y = $p->y;
+            if ($xmin === NULL || $x < $xmin) {
+                $xmin = $x;
+            }
+            if ($xmax === NULL || $x > $xmax) {
+                $xmax = $x;
+            }
+            if ($ymin === NULL || $y < $ymin) {
+                $ymin = $y;
+            }
+            if ($ymax === NULL || $y > $ymax) {
+                $ymax = $y;
+            }
+        }
+        if ($xmin === NULL) {
+            return;
+        }
+        for ($y = $ymin; $y <= $ymax; $y++) {
+            $cur = false;
+            for ($x = $xmin; $x < $xmax; $x++) {
+                if ($this->is_member($x, $y)) {
+                    $cur = !$cur;
+                }
+                if ($cur) {
+                    $set->add_point($x, $y);
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------
+// ** Hex board
+
 // A data structure holding all the information about a board.
 // This is what the parser outputs and the backend inputs.
 class Board 
@@ -60,7 +596,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
         }
 
         $first = $part[0];
-        $rest = substr($part, 1);
+        $rest = G::substr($part, 1);
 
         if ($first == "R"){
             if ($rows === 0){
@@ -144,7 +680,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
         } else if (is_numeric($first)){
             $row = hexboard_old_extract_move_number($part);
-            $contents = substr($part, strlen($row) + 1);
+            $contents = G::substr($part, strlen($row) + 1);
             $row = intval($row);
             
             $len = strlen($contents);
@@ -219,7 +755,7 @@ function hexboard_old_extract_move_number($s)
         $i++;
     }
 
-    return substr($s, 0, $i);
+    return G::substr($s, 0, $i);
 }
 
 function hexboard_old_extract_cell_name($s)
@@ -231,7 +767,7 @@ function hexboard_old_extract_cell_name($s)
         $i++;
     }
 
-    return substr($s, $i);
+    return G::substr($s, $i);
 }
 
 function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
@@ -263,7 +799,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
                 $first_sign = $s[0];
             }
             $sign = $s[0];
-            $s = substr($s, 1);
+            $s = G::substr($s, 1);
         }
         if ($s == "") {
         } else {
@@ -871,7 +1407,7 @@ define("hexboard_column_names", "abcdefghijklmnopqrstuvwxyz");
 
 function hexboard_column_name($col)
 {
-    return substr(hexboard_column_names, $col, 1);
+    return G::substr(hexboard_column_names, $col, 1);
 }
 
 function hexboard_make_cell_name($row, $col)
@@ -914,321 +1450,6 @@ function hexboard_extract_move_number($s)
 
 // ----------------------------------------------------------------------
 // Some functions for computing sets of points on a grid.
-
-class PointSet {
-    // This class represents a subset of an integer grid of width x
-    // height points. Each point is referenced by a pair of
-    // coordinates (x,y), where 0 <= x < width and 0 <= y < height.
-    // We provide functions for constructing new sets (say as
-    // singletons, straight lines connecting two points, or by
-    // "filling" an outline), and also for operations such as union
-    // and intersection.
-    private $points;
-
-    // Construct an empty set of the given dimensions.
-    public function __construct() {
-        $this->points = array ();
-    }
-
-    private function string_of_point($x, $y) {
-        return "{$x},{$y}";
-    }
-
-    private function point_of_string($s) {
-        $parts = explode(",", $s);
-        return array( "x" => $parts[0], "y" => $parts[1] );
-    }
-
-    private function add_index($s) {
-        $this->points[$s] = 1;
-    }
-    
-    private function remove_index($s) {
-        unset($this->points[$s]);
-    }
-    
-    private function is_member_index($s) {
-        return $this->points[$s] == 1;
-    }
-
-    private function add_point($x, $y) {
-        $this->add_index(PointSet::string_of_point($x, $y));
-    }
-    
-    private function remove_point($x, $y) {
-        $this->remove_index(PointSet::string_of_point($x, $y));
-    }
-
-    private function is_member($x, $y) {
-        return $this->is_member_index(PointSet::string_of_point($x, $y));
-    }
-
-    private function toggle_point($x, $y) {
-        if ($this->is_member($x, $y)) {
-            $this->remove_point($x, $y);
-        } else {
-            $this->add_point($x, $y);
-        }
-    }
-    
-    // for debugging
-    public function __toString() {
-        $str = array();
-        foreach ($this->points as $p => $v) {
-            $str[] = "({$p})";
-        }
-        return "{" . implode(", ", $str) . "}";
-    }
-
-    // Construct a new empty set.
-    public function emptyset() {
-        $set = new PointSet();
-        return $set;
-    }
-
-    // Construct a new singleton set.
-    public function singleton($x, $y) {
-        $set = $this->emptyset();
-        $set->add_point($x, $y);
-        return $set;
-    }
-
-    // Construct the rectangle [0..w) x [0..h).
-    public function rectangle($w, $h) {
-        $set = $this->emptyset();
-        for ($y = 0; $y < $h; $y++) {
-            for ($x = 0; $x < $w; $x++) {
-                $set->add_point($x, $y);
-            }
-        }
-        return $set;
-    }
-    
-    // Add all the elements of the given set to the current set.
-    public function union($set) {
-        foreach ($set->points as $p => $v) {
-            $this->add_index($p);
-        }
-    }
-
-    // Remove all the elements of the given set from the current set.
-    public function difference($set) {
-        foreach ($set->points as $p => $v) {
-            $this->remove_index($p);
-        }
-    }
-
-    // Intersect the current set with the given set.
-    public function intersection($set) {
-        $oldpoints = $this->points;
-        $this->points = array ();
-        foreach ($oldpoints as $p => $v) {
-            if ($set->is_member_index($p)) {
-                $this->add_index($p);
-            }
-        }
-    }
-
-    // Set operations.
-    const UNION = 0;
-    const DIFFERENCE = 1;
-    const INTERSECTION = 2;
-
-    // Apply the given operation.
-    public function operation($op, $set) {
-        switch ($op) {
-        case PointSet::UNION:
-            $this->union($set);
-            break;
-        case PointSet::DIFFERENCE:
-            $this->difference($set);
-            break;
-        case PointSet::INTERSECTION:
-            $this->intersection($set);
-            break;
-        }
-    }
-
-    // Construct a copy of the current set.
-    public function copy() {
-        $set = $this->emptyset();
-        $set->union($this);
-        return $set;
-    }
-
-    // Construct the straight line segment connecting two points.  We
-    // use integer arithmetic to ensure that only points that lie
-    // exactly on the line segment are included (not nearby points).
-    public function line($x0, $y0, $x1, $y1) {
-        $set = $this->emptyset();
-        $set->add_line($x0, $y0, $x1, $y1);
-        return $set;
-    }
-
-    // Similar to line(), but add line to the current set rather than
-    // constructing a new one.
-    public function add_line($x0, $y0, $x1, $y1) {
-        if ($x0 < $x1) {
-            $this->line_auxx($x0, $y0, $x1, $y1);
-        } else if ($x1 < $x0) {
-            $this->line_auxx($x1, $y1, $x0, $y0);
-        } else if ($y0 < $y1) {
-            $this->line_auxy($x0, $y0, $x1, $y1);
-        } else if ($y1 < $y0) {
-            $this->line_auxy($x1, $y1, $x0, $y0);
-        } else {
-            $this->add_point($x0, $y0);
-        }
-    }
-
-    // Similar to add_line(), but assume $x0 < $x1.
-    private function line_auxx($x0, $y0, $x1, $y1) {
-        $dx = $x1 - $x0;
-        $dy = $y1 - $y0;
-        for ($x=$x0; $x <= $x1; $x++) {
-            if ($dy * ($x - $x0) % $dx == 0) {
-                $y = $y0 + (int)((($x - $x0) * $dy) / $dx);
-                $this->add_point($x, $y);
-            }
-        }
-    }
-
-    // PHP 5 does not have a proper function for integer division. So
-    // we implement one here. Calculates floor(num/den). den must not
-    // be 0.
-    private function intdiv($num, $den) {
-        if ($den < 0) {
-            $den = -$den;
-            $num = -$num;
-        }
-        $mod = $num % $den;
-        if ($mod < 0) {
-            $mod += $den;
-        }
-        return (int)(($num-$mod) / $den);
-    }
-
-    // Similar to add_line(), but assume $y0 < $y1.
-    private function line_auxy($x0, $y0, $x1, $y1) {
-        $dx = $x1 - $x0;
-        $dy = $y1 - $y0;
-        for ($y=$y0; $y <= $y1; $y++) {
-            if ($dx * ($y - $y0) % $dy == 0) {
-                $x = $x0 + $this->intdiv(($y - $y0) * $dx, $dy);
-                $this->add_point($x, $y);
-            }
-        }
-    }
-
-    // Construct a set by joining the given points with lines.
-    public function multiline($path) {
-        $len = count($path);
-        if ($len == 0) {
-            return $this->emptyset();
-        }
-        $x0 = $path[0]["x"];
-        $y0 = $path[0]["y"];
-        $set = $this->singleton($x0, $y0);
-        for ($i = 1; $i < $len; $i++) {
-            $x1 = $path[$i]["x"];
-            $y1 = $path[$i]["y"];
-            $set->add_line($x0, $y0, $x1, $y1);
-            $x0 = $x1;
-            $y0 = $y1;
-        }
-        return $set;        
-    }
-
-    // Construct a set by filling a polygon of points. Points that lie
-    // in the interior of the polygon (according to the odd winding
-    // number rule) and points that lie on the boundary are included.
-    public function fill($path) {
-        if (empty($path)) {
-            return $this->emptyset();
-        }
-        $fill = $this->emptyset();
-        $stroke = $this->emptyset();
-        $last = end($path);
-        $x0 = $last["x"];
-        $y0 = $last["y"];
-        foreach ($path as $p) {
-            $x1 = $p["x"];
-            $y1 = $p["y"];
-            $stroke->add_line($x0, $y0, $x1, $y1);
-            $fill->add_fill($x0, $y0, $x1, $y1);
-            $x0 = $x1;
-            $y0 = $y1;
-        }
-        $fill->fix_fill();
-        $fill->union($stroke);
-        return $fill;
-    }
-
-    // Update the "fill" structure with the line from (x0,y0) to
-    // (x1,y1).  This means: invert all points that are to the right
-    // of this line minus its topmost point.
-    private function add_fill($x0, $y0, $x1, $y1) {
-        if ($y0 <= $y1) {
-            $this->add_fill_aux($x0, $y0, $x1, $y1);
-        } else {
-            $this->add_fill_aux($x1, $y1, $x0, $y0);
-        }
-    }
-
-    // Like add_fill, but also assume $y0 <= $y1.
-    private function add_fill_aux($x0, $y0, $x1, $y1) {
-        $dx = $x1 - $x0;
-        $dy = $y1 - $y0;
-        for ($y=$y0; $y<$y1; $y++) {
-            $x = $this->intdiv(($y-$y0)*$dx, $dy) + $x0 + 1;
-            $this->toggle_point($x, $y);
-        }
-    }
-
-    // For efficient filling, we store pixel differences, rather than
-    // pixels, during the filling process. The fix_fill function
-    // corrects for this.
-    private function fix_fill() {
-        // determine the bounding rectangle
-        $xmin = NULL;
-        $xmax = NULL;
-        $ymin = NULL;
-        $ymax = NULL;
-        foreach ($this->points as $p => $v) {
-            $xy = PointSet::point_of_string($p);
-            $x = $xy["x"];
-            $y = $xy["y"];
-            if ($xmin === NULL || $x < $xmin) {
-                $xmin = $x;
-            }
-            if ($xmax === NULL || $x > $xmax) {
-                $xmax = $x;
-            }
-            if ($ymin === NULL || $y < $ymin) {
-                $ymin = $y;
-            }
-            if ($ymax === NULL || $y > $ymax) {
-                $ymax = $y;
-            }
-        }
-        if ($xmin === NULL) {
-            return;
-        }
-        $set = $this->emptyset();
-        for ($y = $ymin; $y <= $ymax; $y++) {
-            $cur = false;
-            for ($x = $xmin; $x < $xmax; $x++) {
-                if ($this->is_member($x, $y)) {
-                    $cur = !$cur;
-                }
-                if ($cur) {
-                    $set->add_point($x, $y);
-                }
-            }
-        }
-        $this->points = $set->points;
-    }
-}
 
 // ----------------------------------------------------------------------
 // Parsing of set expressions.
@@ -1294,9 +1515,7 @@ class SetExpression {
     }
 
     private function add_warnings($list) {
-        foreach ($list as $w) {
-            $this->warnings[] = $w;
-        }
+        $this->warnings = array_merge($this->warnings, $list);
     }
 
     // Lexing
@@ -1320,27 +1539,23 @@ class SetExpression {
         $text = $this->text;
         $this->previous_text = $text;
         while (true) {
-            $c = substr($text, 0, 1);
+            $c = G::substr($text, 0, 1);
             if (ctype_space($c) || $c == ",") {
-                $text = substr($text, 1);
+                $text = G::substr($text, 1);
             } else {
                 break;
             }
         }
-        if ($text === false || $text === NULL) {
-            // compensate for bugs in substr() and preg_match prior to PHP 7
-            $text = "";
-        }
         if ($text === "") {
             return ["type" => SetExpression::EOF];
-        } else if (substr($text, 0, 2) === "--") {
-            $this->text = substr($text, 2);
+        } else if (G::substr($text, 0, 2) === "--") {
+            $this->text = G::substr($text, 2);
             return ["type" => SetExpression::LINE, "text" => "--"];
         } else if ($c === "+") {
-            $this->text = substr($text, 1);
+            $this->text = G::substr($text, 1);
             return ["type" => SetExpression::PLUS, "text" => "+"];
         } else if ($c === "-") {
-            $this->text = substr($text, 1);
+            $this->text = G::substr($text, 1);
             return ["type" => SetExpression::MINUS, "text" => "-"];
         } else if ($c === "(") {
             // find matching parenthesis.
@@ -1357,15 +1572,15 @@ class SetExpression {
                 }
             }
             if ($parcount != 0) {
-                $this->text = substr($text, 1);
+                $this->text = G::substr($text, 1);
                 return ["type" => SetExpression::ERROR,
                         "value" => "Unclosed parenthesis"
                         ];
             } else {
-                $this->text = substr($text, $i+1);
+                $this->text = G::substr($text, $i+1);
                 return ["type" => SetExpression::BRACKET,
-                        "value" => substr($text, 1, $i-1),
-                        "text" => substr($text, 0, $i+1)
+                        "value" => G::substr($text, 1, $i-1),
+                        "text" => G::substr($text, 0, $i+1)
                         ];
             }
         } else if (preg_match('/^([a-z])([1-9][0-9]*)((.|\n)*)/', $text, $matches)) {
@@ -1381,7 +1596,7 @@ class SetExpression {
                         ];
             }
             return ["type" => SetExpression::CELL,
-                    "value" => ["x" => $col, "y" => $row],
+                    "value" => new Point($col, $row),
                     "text" => "{$col_name}{$row_name}"
                     ];
         } else if (preg_match('/^([a-zA-Z]+)((.|\n)*)/', $text, $matches)) {
@@ -1393,7 +1608,7 @@ class SetExpression {
                     "text" => $value
                     ];
         } else {
-            $this->text = substr($text, 1);
+            $this->text = G::substr($text, 1);
             return ["type" => SetExpression::ERROR,
                     "value" => "Illegal character: '$c'"];
         }
