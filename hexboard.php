@@ -923,14 +923,10 @@ class PointSet {
     // singletons, straight lines connecting two points, or by
     // "filling" an outline), and also for operations such as union
     // and intersection.
-    private $width;
-    private $height;
     private $points;
 
     // Construct an empty set of the given dimensions.
-    public function __construct($width, $height) {
-        $this->width = $width;
-        $this->height = $height;
+    public function __construct() {
         $this->points = array ();
     }
 
@@ -986,7 +982,7 @@ class PointSet {
 
     // Construct a new empty set.
     public function emptyset() {
-        $set = new PointSet($this->width, $this->height);
+        $set = new PointSet();
         return $set;
     }
 
@@ -1426,7 +1422,7 @@ class SetExpression {
 
         $tokens = $this->tokenize();
         $len = count($tokens);
-        $set = new PointSet($width, $height);
+        $set = new PointSet();
         if ($len > 0 && $tokens[0]["type"] == SetExpression::MINUS) {
             $set = $set->rectangle($width, $height);
         }
