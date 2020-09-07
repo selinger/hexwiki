@@ -525,10 +525,11 @@ class PointSet extends PointMap {
 // This is what the parser outputs and the backend inputs.
 class Board 
 {
-    // Values for coords.
-    const NONE = 0;
-    const PARTIAL = 1;
-    const FULL = 2;
+    // Values for coords. The code assumes that NONE converts to false
+    // and all other values convert to true.
+    const NONE = 0;    // show no coordinates
+    const PARTIAL = 1; // show coordinates only next to visible cells
+    const FULL = 2;    // show coordinates even next to invisible cells
 
     // Values for holdings.
     const BLANK = 0;
@@ -680,7 +681,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $move_numbers[$cell_name] = hexboard_movenumber_row_element($contents[$i]);
             }
         } else if ($part == "Q1" || $part == "labels"){
-            $coords = array ("left" => 1, "top" => 1);
+            $coords = array ("left" => Board::PARTIAL, "top" => Board::PARTIAL);
         }
     }
 
@@ -847,16 +848,16 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     }
     $coords_parts = explode(" ", $coords_attrib);
     $coords = array ();
-    $coords_val = 1;
+    $coords_val = Board::PARTIAL;
     foreach ($coords_parts as $s) {
         if ($s == "") {
             continue;
         } else if ($s == "hide") {
             $coords = array ();
         } else if ($s == "partial") {
-            $coords_val = 1;
+            $coords_val = Board::PARTIAL;
         } else if ($s == "full") {
-            $coords_val = 2;
+            $coords_val = Board::FULL;
         } else if ($s == "all") {
             $coords["left"] = $coords_val;
             $coords["right"] = $coords_val;
@@ -1030,11 +1031,11 @@ class T_SVG {
         $this->mincol = $mincol;
         $this->maxcol = $maxcol;
 
-        if ($this->coords["left"] == 2) {
+        if ($this->coords["left"] == Board::FULL) {
             $minxoff = 2 * $mincol + $minrow;
         }
 
-        if ($this->coords["right"] == 2) {
+        if ($this->coords["right"] == Board::FULL) {
             $maxxoff = 2 * $maxcol + $maxrow;
         }
 
@@ -1238,7 +1239,7 @@ class T_SVG {
         $text = array();
         if ($this->coords["top"]) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
-                if ($this->coords["top"] == 1) {
+                if ($this->coords["top"] == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($col, $this->minrow))) {
                         continue;
                     }
@@ -1252,7 +1253,7 @@ class T_SVG {
         }
         if ($this->coords["bottom"]) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
-                if ($this->coords["bottom"] == 1) {
+                if ($this->coords["bottom"] == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($col, $this->maxrow))) {
                         continue;
                     }
@@ -1266,7 +1267,7 @@ class T_SVG {
         }
         if ($this->coords["left"]) {
             for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
-                if ($this->coords["left"] == 1) {
+                if ($this->coords["left"] == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($this->mincol, $row))) {
                         continue;
                     }
@@ -1280,7 +1281,7 @@ class T_SVG {
         }
         if ($this->coords["right"]) {
             for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
-                if ($this->coords["right"] == 1) {
+                if ($this->coords["right"] == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($this->maxcol, $row))) {
                         continue;
                     }
