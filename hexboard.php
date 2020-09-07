@@ -597,10 +597,9 @@ class Board
 
     // Board contents:
     public $holdings; // a PointMap assigning EMPTY, RED, or BLUE to cells.
-    public $move_numbers; // a PointMap assigning labels to cells.
-                          // Each label is either a number or a
-                          // string. "star" and "plus" have special
-                          // meanings.
+    public $labels;   // a PointMap assigning labels to cells. Each
+                      // label is either a number or a string. "star"
+                      // and "plus" have special meanings.
     public $shading;  // a PointMap assigning a shade to cells.
 
     // CSS properties:
@@ -636,7 +635,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $rows = 0;
     $cols = 0;
     $holdings = new PointMap(Board::BLANK);
-    $move_numbers = new PointMap("");
+    $labels = new PointMap("");
     $shading = new PointMap(Board::SHADE_NONE);
     $coords = array();
 
@@ -670,7 +669,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                     Log::warning("Invalid cell name: {$cell_name}");
                 } else {
                     $holdings->insert($p, Board::RED);
-                    $move_numbers->insert($p, $move_number);
+                    $labels->insert($p, $move_number);
                 }
             }
         } else if ($first == "C"){
@@ -687,7 +686,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 Log::warning("Invalid cell name: {$cell_name}");
             } else {
                 $holdings->insert($p, Board::RED);
-                $move_numbers->insert($p, $move_number);
+                $labels->insert($p, $move_number);
             }
         } else if ($first == "H" || $first == "B"){
             $move_number = hexboard_old_extract_move_number($rest);
@@ -701,7 +700,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 Log::warning("Invalid cell name: {$cell_name}");
             } else {
                 $holdings->insert($p, Board::BLUE);
-                $move_numbers->insert($p, $move_number);
+                $labels->insert($p, $move_number);
             }
         } else if ($first == "S" || $first == "*"){
             $cell_name = $rest;
@@ -710,7 +709,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 Log::warning("Invalid cell name: {$cell_name}");
             } else {
                 $holdings->delete($p);
-                $move_numbers->insert($p, "star");
+                $labels->insert($p, "star");
             }
         } else if ($first == "P" || $first == "+"){
             $cell_name = $rest;
@@ -719,7 +718,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 Log::warning("Invalid cell name: {$cell_name}");
             } else {
                 $holdings->delete($p);
-                $move_numbers->insert($p, "plus");
+                $labels->insert($p, "plus");
             }
         } else if ($part == "MH" || $part == "MB"){
             $current_player = 2;
@@ -733,7 +732,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             if ($p === NULL) {
                 Log::warning("Invalid cell name: {$cell_name}");
             } else {
-                $move_numbers->insert($p, $current_move);
+                $labels->insert($p, $current_move);
                 $holdings->insert($p, $current_player);
             }
             $current_move++;
@@ -761,7 +760,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 Log::warning("Invalid cell name: {$cell_name}");
             } else {
                 $holdings->insert($p, $current_player);
-                $move_numbers->insert($p, $numbered ? $current_move : "");
+                $labels->insert($p, $numbered ? $current_move : "");
             }
             if ($numbered){
                 $current_move++;
@@ -782,7 +781,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             for ($i = 0; $i < $len; $i++){
                 $p = new Point($i, $row);
                 $holdings->insert($p, hexboard_holding_row_element($contents[$i]));
-                $move_numbers->insert($p, hexboard_movenumber_row_element($contents[$i]));
+                $labels->insert($p, hexboard_movenumber_row_element($contents[$i]));
             }
         } else if ($part == "Q1" || $part == "labels"){
             $coords = array ("left" => Board::PARTIAL, "top" => Board::PARTIAL);
@@ -803,7 +802,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->visible = $visible;
     $board->edges = array ("left" => true, "top" => true, "right" => true, "bottom" => true);
     $board->holdings = $holdings;
-    $board->move_numbers = $move_numbers;
+    $board->labels = $labels;
     $board->shading = $shading;
     $board->float = "";
 
@@ -938,7 +937,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $contents_parts = explode_well_bracketed(" ", $contents);
     $holdings = new PointMap(Board::BLANK);
     $shading = new PointMap(Board::SHADE_NONE);
-    $move_numbers = new PointMap("");
+    $labels = new PointMap("");
     $value = Board::BLANK;
 
     foreach ($contents_parts as $s){
@@ -966,7 +965,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             $set = $exp->parse_set($cols, $rows);
             foreach ($set->members() as $p) {
                 $holdings->insert($p, $value);
-                $move_numbers->insert($p, $move_number);
+                $labels->insert($p, $move_number);
             }
         }
     }
@@ -986,7 +985,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->visible = $visible;
     $board->edges = $edges;
     $board->holdings = $holdings;
-    $board->move_numbers = $move_numbers;
+    $board->labels = $labels;
     $board->shading = $shading;
     $board->float = $float;
 
@@ -1380,7 +1379,7 @@ class T_SVG {
     private $VERT_RING_COLOR = "black";
     private $CIRC_RADIUS = 50;
     private $CIRC_LABEL_COLOR = "white";
-    private $GRID_LABEL_COLOR = "black";
+    private $COORD_LABEL_COLOR = "black";
     private $LETTER_LABEL_COLOR = "black";
     private $color_from_shade = array (
         Board::SHADE_GRAY => "#d8d8d8",
@@ -1522,9 +1521,9 @@ class T_SVG {
         $text[] = "  .vertcirc { fill:$this->VERT_COLOR; stroke:$this->VERT_RING_COLOR; stroke-width:5; }";
         $text[] = "  .circlabel { fill:$this->CIRC_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:bold; text-anchor:middle; }";
         $text[] = "  .letterlabel { fill:$this->LETTER_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
-        $text[] = "  .ilabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
-        $text[] = "  .llabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }";
-        $text[] = "  .rlabel { fill:$this->GRID_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:start; }";
+        $text[] = "  .ilabel { fill:$this->COORD_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }";
+        $text[] = "  .llabel { fill:$this->COORD_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }";
+        $text[] = "  .rlabel { fill:$this->COORD_LABEL_COLOR; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:start; }";
         $text[] = "</style>";
         return implode("",$text);
     }
@@ -1689,7 +1688,7 @@ class T_SVG {
         return "<use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y)\"/><use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y) rotate($theta)\"/><use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y) rotate($minus_theta)\"/>";
     }
 
-    private function draw_grid_labels() {
+    private function draw_coord_labels() {
         $text = array();
         if ($this->coords["top"]) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
@@ -1765,7 +1764,7 @@ class T_SVG {
         $text[] = $this->draw_edges();
         $text[] = $this->rows();
         $text[] = "</g>";
-        $text[] = $this->draw_grid_labels();
+        $text[] = $this->draw_coord_labels();
         return implode("",$text);
     }
 
@@ -1783,7 +1782,7 @@ function hexboard_make_board($board)
     $visible = $board->visible;
     $edges = $board->edges;
     $holdings = $board->holdings;
-    $move_numbers = $board->move_numbers;
+    $labels = $board->labels;
     $shading = $board->shading;
     $float = $board->float;
 
@@ -1805,7 +1804,7 @@ function hexboard_make_board($board)
             if ($shade !== Board::SHADE_NONE) {
                 $output[] = $svg->draw_shade($row, $col, $shade);
             }
-            $move_number = $move_numbers->lookup($p);
+            $move_number = $labels->lookup($p);
             if (!$visible->member($p)) {
                 continue;
             } else if ($holdings->lookup($p) == Board::RED) {
