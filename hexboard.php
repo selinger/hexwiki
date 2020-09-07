@@ -59,6 +59,19 @@ class G
         }
         return is_string($s) ? $s : "";
     }
+
+    // Look up a key in an array, falling back on a default value if
+    // not present. This is needed to avoid excessive NOTICE-level
+    // error messages in the web server log. PHP 7 (maybe) has a
+    // special operator '??' for this, but it is lacking in PHP 5.
+    public function lookup($array, $key, $default) {
+        if (array_key_exists($key, $array)) {
+            return $array[$key];
+        } else {
+            return $default;
+        }
+    }
+
 }
 
 // ----------------------------------------------------------------------
@@ -586,13 +599,19 @@ class Board
     const SHADE_RED = 2;
     const SHADE_BLUE = 3;
 
+    // Constants for edges.
+    const TOP = "top";
+    const BOTTOM = "bottom";
+    const LEFT = "left";
+    const RIGHT = "right";
+
     // Board geometry:
     public $rows;  // number of rows (height).
     public $cols;  // number of columns (width).
     public $coords;  // show which coordinates? Assign NONE, PARTIAL, FULL to
-                     // "left", "right", "top", "bottom". Undefined = NONE.
+                     // LEFT, RIGHT, TOP, BOTTOM. Undefined = NONE.
     public $edges;   // which edges are visible? Assign true/false to
-                     // "left", "right", "top", "bottom". Undefined = false.
+                     // LEFT, RIGHT, TOP, BOTTOM. Undefined = false.
     public $visible; // a PointSet specifying which cells are visible
 
     // Board contents:
@@ -608,6 +627,15 @@ class Board
 
     // CSS properties:
     public $float;  // CSS float? "left", "right", or ""
+
+    // Some accessor functions
+    public function coords($key) {
+        return G::lookup($this->coords, $key, Board::NONE);
+    }
+
+    public function edges($key) {
+        return G::lookup($this->edges, $key, false);
+    }
 
     public function otherPlayer($player) {
         switch ($player) {
@@ -788,7 +816,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $labels->insert($p, hexboard_movenumber_row_element($contents[$i]));
             }
         } else if ($part == "Q1" || $part == "labels") {
-            $coords = array ("left" => Board::PARTIAL, "top" => Board::PARTIAL);
+            $coords = array (Board::LEFT => Board::PARTIAL, Board::TOP => Board::PARTIAL);
         }
     }
 
@@ -812,7 +840,12 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->cols = $cols;
     $board->coords = $coords;
     $board->visible = $visible;
-    $board->edges = array ("left" => true, "top" => true, "right" => true, "bottom" => true);
+    $board->edges = array (
+        Board::LEFT => true,
+        Board::TOP => true, 
+        Board::RIGHT => true, 
+        Board::BOTTOM => true
+    );
     $board->holdings = $holdings;
     $board->labels = $labels;
     $board->shading = $shading;
@@ -873,8 +906,8 @@ function hexboard_old_extract_cell_name($s)
 function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 {
     Log::init();
-    $size = $args["size"];
-    $size_parts = explode("x", $size);
+    $size_arg = G::lookup($args, "size", "");
+    $size_parts = explode("x", $size_arg);
     if (count($size_parts) >= 2) {
         $rows = $size_parts[0];
         $cols = $size_parts[1];
@@ -898,19 +931,19 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         $cols = HEX_MAX_COLUMNS; 
     }
 
-    $visible_attrib = $args["visible"];
-    if (trim($visible_attrib) == "") {
-        $visible_attrib = "all";
+    $visible_arg = G::lookup($args, "visible", "");
+    if (trim($visible_arg) == "") {
+        $visible_arg = "all";
     }
-    $visible_exp = new SetExpression($visible_attrib);
+    $visible_exp = new SetExpression($visible_arg);
     $visible = $visible_exp->parse_set($cols, $rows);
 
-    $edges_attrib = $args["edges"];
-    if (trim($edges_attrib) == "") {
+    $edges_arg = G::lookup($args, "edges", "");
+    if (trim($edges_arg) == "") {
         // set default
-        $edges_attrib = "all";
+        $edges_arg = "all";
     }
-    $edges_parts = explode(" ", $edges_attrib);
+    $edges_parts = explode(" ", $edges_arg);
     $edges = array ();
     foreach ($edges_parts as $s) {
         if ($s == "") {
@@ -918,21 +951,21 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         } else if ($s == "hide") {
             $edges = array ();
         } else if ($s == "all") {
-            $edges["left"] = true;
-            $edges["right"] = true;
-            $edges["top"] = true;
-            $edges["bottom"] = true;
+            $edges[Board::LEFT] = true;
+            $edges[Board::RIGHT] = true;
+            $edges[Board::TOP] = true;
+            $edges[Board::BOTTOM] = true;
         } else {
             $edges[$s] = true;
         }
     }
 
-    $coords_attrib = $args["coords"];
-    if (trim($coords_attrib) == "") {
+    $coords_arg = G::lookup($args, "coords", "");
+    if (trim($coords_arg) == "") {
         // set default
-        $coords_attrib = "top left";
+        $coords_arg = "top left";
     }
-    $coords_parts = explode(" ", $coords_attrib);
+    $coords_parts = explode(" ", $coords_arg);
     $coords = array ();
     $coords_val = Board::PARTIAL;
     foreach ($coords_parts as $s) {
@@ -945,17 +978,17 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         } else if ($s == "full") {
             $coords_val = Board::FULL;
         } else if ($s == "all") {
-            $coords["left"] = $coords_val;
-            $coords["right"] = $coords_val;
-            $coords["top"] = $coords_val;
-            $coords["bottom"] = $coords_val;
+            $coords[Board::LEFT] = $coords_val;
+            $coords[Board::RIGHT] = $coords_val;
+            $coords[Board::TOP] = $coords_val;
+            $coords[Board::BOTTOM] = $coords_val;
         } else {
             $coords[$s] = $coords_val;
         }
     }        
 
-    $contents = $args["contents"];
-    $contents_parts = explode_well_bracketed(" ", $contents);
+    $contents_arg = G::lookup($args, "contents", "");
+    $contents_parts = explode_well_bracketed(" ", $contents_arg);
     $holdings = new PointMap(Board::BLANK);
     $shading = new PointMap(Board::SHADE_NONE);
     $labels = new PointMap("");
@@ -991,9 +1024,10 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         }
     }
 
-    if ($args["float"] == "left") {
+    $float_arg = G::lookup($args, "float", "");
+    if ($float_arg == "left") {
         $float = "left";
-    } else if ($args["float"] == "right") {
+    } else if ($float_arg == "right") {
         $float = "right";
     } else {
         $float = "";
@@ -1442,6 +1476,7 @@ class T_SVG {
     private $xorigin, $yorigin;
     private $wid_suffix, $hgt_suffix;
     private $minrow, $maxrow, $mincol, $maxcol;
+    private $board;
 
     // Calculate the viewport coordinates for the center of the
     // hexagon at cell coordinates ($row, $col). Note: cell
@@ -1457,11 +1492,10 @@ class T_SVG {
         // $scale is a string specifying rendered width (in px or mm)
         //  of each hex cell, e.g.:  "38px", "10mm"
 
+        $this->board = $board;
         $this->wid = $board->cols | 0;
         $this->hgt = $board->rows | 0;
         $this->visible = $board->visible;
-        $this->edges = $board->edges;
-        $this->coords = $board->coords;
 
         $this->svg_142 = $scale | 0;
         if      ($this->svg_142 > 0 && strstr($scale, "px")) {
@@ -1521,11 +1555,11 @@ class T_SVG {
         $this->mincol = $mincol;
         $this->maxcol = $maxcol;
 
-        if ($this->coords["left"] == Board::FULL) {
+        if ($this->board->coords(Board::LEFT) == Board::FULL) {
             $minxoff = 2 * $mincol + $minrow;
         }
 
-        if ($this->coords["right"] == Board::FULL) {
+        if ($this->board->coords(Board::RIGHT) == Board::FULL) {
             $maxxoff = 2 * $maxcol + $maxrow;
         }
 
@@ -1534,10 +1568,10 @@ class T_SVG {
         $bbox_hgt = 123 * ($maxrow - $minrow + 1) + 41;
 
         // wid/hgt in viewport coords includes space for labels, edges, margin
-        $this->west_offset = $this->PADDING + ($this->coords["left"] ? 71 : 0);
-        $this->north_offset = $this->PADDING + ($this->coords["top"] ? 47 : 0);
-        $this->east_offset = $this->PADDING + ($this->coords["right"] ? 71 : 0);
-        $this->south_offset = $this->PADDING + ($this->coords["bottom"] ? 47 : 0);
+        $this->west_offset = $this->PADDING + ($this->board->coords(Board::LEFT) ? 71 : 0);
+        $this->north_offset = $this->PADDING + ($this->board->coords(Board::TOP) ? 47 : 0);
+        $this->east_offset = $this->PADDING + ($this->board->coords(Board::RIGHT) ? 71 : 0);
+        $this->south_offset = $this->PADDING + ($this->board->coords(Board::BOTTOM) ? 47 : 0);
         $this->xorigin = $this->west_offset - 71 * $minxoff;
         $this->yorigin = $this->north_offset - 123 * $minrow;
         $this->view_wid = $bbox_wid + $this->west_offset  + $this->east_offset;
@@ -1638,10 +1672,10 @@ class T_SVG {
                 if (!$this->visible->member(new Point($col, $row))) {
                     continue;
                 }
-                $top = $this->edges["top"] && $row == 0;
-                $bottom = $this->edges["bottom"] && $row == $this->hgt - 1;
-                $left = $this->edges["left"] && $col == 0;
-                $right = $this->edges["right"] && $col == $this->wid - 1;
+                $top = $this->board->edges(Board::TOP) && $row == 0;
+                $bottom = $this->board->edges(Board::BOTTOM) && $row == $this->hgt - 1;
+                $left = $this->board->edges(Board::LEFT) && $col == 0;
+                $right = $this->board->edges(Board::RIGHT) && $col == $this->wid - 1;
                 $text[] = $this->draw_cell_edges($row, $col, $left, $right, $top, $bottom);
             }
         }
@@ -1711,7 +1745,7 @@ class T_SVG {
         $this->ij_to_xy($row, $col);
         $xx = $this->x;
         $yy = $this->y + 22;
-        $class = $style == STYLE_CIRCLABEL ? "circlabel" : "letterlabel";
+        $class = $style == T_SVG::STYLE_CIRCLABEL ? "circlabel" : "letterlabel";
         $text = "<text class=\"$class\" font-size=\"67\" x=\"$xx\" y=\"$yy\">$label</text>";
         return $text;
     }
@@ -1721,8 +1755,8 @@ class T_SVG {
         $this->ij_to_xy($row, $col);
         $x1 = $this->x - 25;  $x2 = $this->x + 25;
         $y1 = $this->y - 25;  $y2 = $this->y + 25;
-        $color = $style == STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
-        $width = $style == STYLE_CIRCLABEL ? 9 : 8;
+        $color = $style == T_SVG::STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == T_SVG::STYLE_CIRCLABEL ? 9 : 8;
         return "<path stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$this->y}L{$x2},{$this->y}M{$this->x},{$y1}L{$this->x},{$y2}\"/>";
     }
     
@@ -1733,8 +1767,8 @@ class T_SVG {
         $y1 = -25;  $y2 = 25;
         $y = -2;
         $angle = $dir * 30;
-        $color = $style == STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
-        $width = $style == STYLE_CIRCLABEL ? 9 : 8;
+        $color = $style == T_SVG::STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == T_SVG::STYLE_CIRCLABEL ? 9 : 8;
         return "<path transform=\"translate({$this->x},{$this->y}) rotate({$angle})\" fill=\"none\" stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$y}L0,{$y1}L{$x2},{$y}M0,{$y1}L0,{$y2}\"/>";
     }
     
@@ -1752,16 +1786,16 @@ class T_SVG {
         $minus_theta = 360 - $theta;
         $y1 = -30;
         $y2 = 30;
-        $color = $style == STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
-        $width = $style == STYLE_CIRCLABEL ? 9 : 8;
+        $color = $style == T_SVG::STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == T_SVG::STYLE_CIRCLABEL ? 9 : 8;
         return "<g transform=\"translate({$this->x},{$this->y})\" fill=\"none\" stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\"><path d=\"M0,{$y1}L0,{$y2}\"/><path transform=\"rotate($theta)\" d=\"M0,{$y1}L0,{$y2}\"/><path transform=\"rotate($minus_theta)\" d=\"M0,{$y1}L0,{$y2}\"/></g>";
     }
 
     private function draw_coord_labels() {
         $text = array();
-        if ($this->coords["top"]) {
+        if ($this->board->coords(Board::TOP)) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
-                if ($this->coords["top"] == Board::PARTIAL) {
+                if ($this->board->coords(Board::TOP) == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($col, $this->minrow))) {
                         continue;
                     }
@@ -1773,9 +1807,9 @@ class T_SVG {
                 $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
             }
         }
-        if ($this->coords["bottom"]) {
+        if ($this->board->coords(Board::BOTTOM)) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
-                if ($this->coords["bottom"] == Board::PARTIAL) {
+                if ($this->board->coords(Board::BOTTOM) == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($col, $this->maxrow))) {
                         continue;
                     }
@@ -1787,9 +1821,9 @@ class T_SVG {
                 $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
             }
         }
-        if ($this->coords["left"]) {
+        if ($this->board->coords(Board::LEFT)) {
             for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
-                if ($this->coords["left"] == Board::PARTIAL) {
+                if ($this->board->coords(Board::LEFT) == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($this->mincol, $row))) {
                         continue;
                     }
@@ -1801,9 +1835,9 @@ class T_SVG {
                 $text[] = "<text class=\"llabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
             }
         }
-        if ($this->coords["right"]) {
+        if ($this->board->coords(Board::RIGHT)) {
             for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
-                if ($this->coords["right"] == Board::PARTIAL) {
+                if ($this->board->coords(Board::RIGHT) == Board::PARTIAL) {
                     if (!$this->visible->member(new Point($this->maxcol, $row))) {
                         continue;
                     }
@@ -1845,9 +1879,7 @@ class T_SVG {
     {
         $rows = $board->rows;
         $cols = $board->cols;
-        $coords = $board->coords;
         $visible = $board->visible;
-        $edges = $board->edges;
         $holdings = $board->holdings;
         $labels = $board->labels;
         $shading = $board->shading;
