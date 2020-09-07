@@ -75,7 +75,7 @@ class G
 // Internally, we use (x,y) to denote the Hex cell at column x and row
 // y, both zero-based. For example, a1 = (0,0), a2 = (0,1). The
 // following functions convert between coordinates and their
-// human-readable string representation.
+// human-friendly string representation.
 
 function hex_row_to_string ($y) {
     return (string)($y + 1);
@@ -197,6 +197,10 @@ class Point
 // Point maps
 
 // A PointMap is a key-value dictionary where the keys are Points.
+// This is a thin wrapper around PHP arrays, but relieves us of having
+// to convert between points and their string labels throughout the
+// code. It also provides a convenient way to supply a default value
+// for keys that are not set.
 class PointMap
 {
     private $points;  // an array of values.
@@ -303,14 +307,6 @@ class PointSet extends PointMap {
         return $this->keys();
     }
 
-    private function toggle_point($x, $y) {
-        if ($this->is_member($x, $y)) {
-            $this->remove_point($x, $y);
-        } else {
-            $this->add_point($x, $y);
-        }
-    }
-    
     public function __toString() {
         $text = array ();
         foreach ($this->keys() as $p) {
@@ -456,13 +452,14 @@ class PointSet extends PointMap {
     }
 
     // Construct a set by filling a polygon of points. Points that lie
-    // in the interior of the polygon (according to the odd winding
-    // number rule) and points that lie on the boundary are included.
+    // in the interior of the polygon (according to the non-zero
+    // winding number rule) and points that lie on the boundary are
+    // included.
     public function fill($path) {
         if (empty($path)) {
             return new PointSet();
         }
-        $fill = new PointSet();
+        $fill = new PointMap(0);
         $stroke = new PointSet();
         $last = end($path);
         $x0 = $last->x;
@@ -471,45 +468,47 @@ class PointSet extends PointMap {
             $x1 = $p->x;
             $y1 = $p->y;
             $stroke->add_line($x0, $y0, $x1, $y1);
-            $fill->add_fill($x0, $y0, $x1, $y1);
+            PointSet::add_fill_line($fill, $x0, $y0, $x1, $y1);
             $x0 = $x1;
             $y0 = $y1;
         }
-        $fill->fix_fill($stroke);
+        $stroke->apply_fill($fill);
         return $stroke;
     }
 
-    // Update the "fill" structure with the line from (x0,y0) to
-    // (x1,y1).  This means: invert all points that are to the right
-    // of this line minus its topmost point.
-    private function add_fill($x0, $y0, $x1, $y1) {
+    // Update the "fill" data structure with a line from (x0,y0) to
+    // (x1,y1). This means: invert all points that are to the right of
+    // this line minus its topmost point. For efficiency, the "fill"
+    // data structure stores differences between pixels, rather than
+    // pixels themselves.
+    private function add_fill_line($fill, $x0, $y0, $x1, $y1) {
         if ($y0 <= $y1) {
-            $this->add_fill_aux($x0, $y0, $x1, $y1);
+            PointSet::add_fill_line_aux($fill, -1, $x0, $y0, $x1, $y1);
         } else {
-            $this->add_fill_aux($x1, $y1, $x0, $y0);
+            PointSet::add_fill_line_aux($fill, 1, $x1, $y1, $x0, $y0);
         }
     }
 
-    // Like add_fill, but also assume $y0 <= $y1.
-    private function add_fill_aux($x0, $y0, $x1, $y1) {
+    // Like add_fill_line, but also assume $y0 <= $y1.
+    private function add_fill_line_aux($fill, $w, $x0, $y0, $x1, $y1) {
         $dx = $x1 - $x0;
         $dy = $y1 - $y0;
         for ($y=$y0; $y<$y1; $y++) {
             $x = G::intdiv(($y-$y0)*$dx, $dy) + $x0 + 1;
-            $this->toggle_point($x, $y);
+            $p = new Point($x, $y);
+            $fill->insert($p, $fill->lookup($p) + $w);
         }
     }
 
-    // For efficient filling, we store pixel differences, rather than
-    // pixels, during the filling process. The fix_fill function
-    // corrects for this, and adds the resulting set of points to $set.
-    private function fix_fill($set) {
+    // Add the set of points represented by the "fill" data structure
+    // to the current set.
+    private function apply_fill($fill) {
         // determine the bounding rectangle
         $xmin = NULL;
         $xmax = NULL;
         $ymin = NULL;
         $ymax = NULL;
-        foreach ($this->members() as $p) {
+        foreach ($fill->keys() as $p) {
             $x = $p->x;
             $y = $p->y;
             if ($xmin === NULL || $x < $xmin) {
@@ -529,13 +528,11 @@ class PointSet extends PointMap {
             return;
         }
         for ($y = $ymin; $y <= $ymax; $y++) {
-            $cur = false;
+            $winding = 0;
             for ($x = $xmin; $x < $xmax; $x++) {
-                if ($this->is_member($x, $y)) {
-                    $cur = !$cur;
-                }
-                if ($cur) {
-                    $set->add_point($x, $y);
+                $winding += $fill->lookup(new Point($x, $y));
+                if ($winding != 0) {  // non-zero winding number rule
+                    $this->add_point($x, $y);
                 }
             }
         }
