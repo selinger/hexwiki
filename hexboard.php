@@ -291,6 +291,16 @@ class PointSet extends PointMap {
         $this->insert($p, 1);
     }
 
+    // Set the point's membership to $bool.
+    public function set($p, $bool) {
+        if ($bool) {
+            $this->add($p);
+        } else {
+            $this->delete($p);
+        }
+    }
+
+    // Return a list of all members of the set.
     public function members() {
         return $this->keys();
     }
@@ -515,21 +525,31 @@ class PointSet extends PointMap {
 // This is what the parser outputs and the backend inputs.
 class Board 
 {
+    // Values for coords.
+    const NONE = 0;
+    const PARTIAL = 1;
+    const FULL = 2;
+
+    // Values for holdings.
+    const BLANK = 0;
+    const RED = 1;
+    const BLUE = 2;
+
     // Board geometry:
     public $rows;  // number of rows (height), in the range 0, ..., 26
     public $cols;  // number of columns (width), in the range 0, ..., 26
-    public $coords;  // show which coordinates? Assign 0, 1, 2 to
-                     // "left", "right", "top", "bottom". Undefined = 0.
-                     // 0 = none, 1 = only on visible cells, 2 = also on invisible cells.
+    public $coords;  // show which coordinates? Assign NONE, PARTIAL, FULL to
+                     // "left", "right", "top", "bottom". Undefined = NONE.
     public $edges;   // which edges are visible? Assign true/false to
                      // "left", "right", "top", "bottom". Undefined = false.
-    public $visible; // assign visibility to cell names. 1 = visible, 0 = not.
+    public $visible; // a PointSet specifying which cells are visible
 
     // Board contents:
-    public $holdings;   // assign contents to cell names. 0=empty, 1=red, 2=blue.
-    public $move_numbers;  // assign labels to cells. Each label is
-    // either a number or a string. "star" and
-    // "plus" have special meanings.
+    public $holdings; // a PointMap assigning EMPTY, RED, or BLUE to cells.
+    public $move_numbers; // a PointMap assigning labels to cells.
+                          // Each label is either a number or a
+                          // string. "star" and "plus" have special
+                          // meanings.
 
     // CSS properties:
     public $float;  // CSS float? "left", "right", or ""
@@ -669,13 +689,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($rows > 26) { $rows = 26; }
     if ($cols > 26) { $cols = 26; }
 
-    $visible = array();
-    for ($row = 0; $row < $rows; $row++) {
-        for ($col = 0; $col < $cols; $col++) {
-            $cell_name = hexboard_make_cell_name($row,$col);
-            $visible[$cell_name] = 1;
-        }
-    }
+    $visible = PointSet::rectangle($cols, $rows);
 
     $board = new Board;
     $board->rows = $rows;
@@ -756,7 +770,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 
     $visible_attrib = $args["visible"];
     $visible_parts = explode(" ", $visible_attrib);
-    $visible = array();
+    $visible = NULL;
     $sign = "";
     $first_sign = "";
     foreach ($visible_parts as $s) {
@@ -769,20 +783,38 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         }
         if ($s == "") {
         } else {
+            $p = Point::fromCellName($s);
+            if ($p === NULL) {
+                // warning("Invalid cell name: {$s}");
+                continue;
+            }
             if ($first_sign === "") {
                 $first_sign = "+";
                 $sign = "+";
             }
-            $visible[$s] = $sign === "+" ? 1 : 0;
+            if ($visible === NULL) {
+                switch ($first_sign) {
+                case "+":
+                default:
+                    $visible = new PointSet();
+                break;
+                case "-":
+                    $visible = PointSet::rectangle($cols, $rows);
+                    break;
+                }
+            }
+            $visible->set($p, $sign === "+");
         }
     }
-    $default_visible = $first_sign === "+" ? 0 : 1;
-    for ($row = 0; $row < $rows; $row++) {
-        for ($col = 0; $col < $cols; $col++) {
-            $cell_name = hexboard_make_cell_name($row,$col);
-            if (!array_key_exists($cell_name, $visible)) {
-                $visible[$cell_name] = $default_visible;
-            }
+    if ($visible === NULL) {
+        switch ($first_sign) {
+        case "+":
+            $visible = new PointSet();
+        break;
+        case "-":
+        default:
+            $visible = PointSet::rectangle($cols, $rows);
+            break;
         }
     }
 
@@ -961,31 +993,27 @@ class T_SVG {
         $maxcol = NULL;
         $minxoff = NULL;
         $maxxoff = NULL;
-        for ($row = 0; $row < $this->hgt; $row++) {
-            for ($col = 0; $col < $this->wid; $col++) {
-                $cell_name = hexboard_make_cell_name($row, $col);
-                if ($this->visible[$cell_name] == 0) {
-                    continue;
-                }
-                $xoff = 2 * $col + $row;
-                if ($minrow === NULL || $row < $minrow) {
-                    $minrow = $row;
-                }
-                if ($maxrow === NULL || $row > $maxrow) {
-                    $maxrow = $row;
-                }
-                if ($mincol === NULL || $col < $mincol) {
-                    $mincol = $col;
-                }
-                if ($maxcol === NULL || $col > $maxcol) {
-                    $maxcol = $col;
-                }
-                if ($minxoff === NULL || $xoff < $minxoff) {
-                    $minxoff = $xoff;
-                }
-                if ($maxxoff === NULL || $xoff > $maxxoff) {
-                    $maxxoff = $xoff;
-                }
+        foreach ($this->visible->members() as $p) {
+            $col = $p->x;
+            $row = $p->y;
+            $xoff = 2 * $col + $row;
+            if ($minrow === NULL || $row < $minrow) {
+                $minrow = $row;
+            }
+            if ($maxrow === NULL || $row > $maxrow) {
+                $maxrow = $row;
+            }
+            if ($mincol === NULL || $col < $mincol) {
+                $mincol = $col;
+            }
+            if ($maxcol === NULL || $col > $maxcol) {
+                $maxcol = $col;
+            }
+            if ($minxoff === NULL || $xoff < $minxoff) {
+                $minxoff = $xoff;
+            }
+            if ($maxxoff === NULL || $xoff > $maxxoff) {
+                $maxxoff = $xoff;
             }
         }
         if ($minrow === NULL) {
@@ -1116,8 +1144,7 @@ class T_SVG {
         $text = array();
         for ($row = 0; $row < $this->hgt; $row++) {
             for ($col = 0; $col < $this->wid; $col++) {
-                $cell_name = hexboard_make_cell_name($row, $col);
-                if ($this->visible[$cell_name] == 0) {
+                if (!$this->visible->member(new Point($col, $row))) {
                     continue;
                 }
                 $top = $this->edges["top"] && $row == 0;
@@ -1146,8 +1173,7 @@ class T_SVG {
         $path = array();
         for ($row = 0; $row < $this->hgt; $row++) {
             for ($col = 0; $col < $this->wid; $col++) {
-                $cell_name = hexboard_make_cell_name($row, $col);
-                if ($this->visible[$cell_name] == 0) {
+                if (!$this->visible->member(new Point($col, $row))) {
                     continue;
                 }
                 $this->ij_to_xy($row, $col);
@@ -1213,8 +1239,7 @@ class T_SVG {
         if ($this->coords["top"]) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
                 if ($this->coords["top"] == 1) {
-                    $cell_name = hexboard_make_cell_name($this->minrow, $col);
-                    if ($this->visible[$cell_name] == 0) {
+                    if (!$this->visible->member(new Point($col, $this->minrow))) {
                         continue;
                     }
                 }
@@ -1228,8 +1253,7 @@ class T_SVG {
         if ($this->coords["bottom"]) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
                 if ($this->coords["bottom"] == 1) {
-                    $cell_name = hexboard_make_cell_name($this->maxrow, $col);
-                    if ($this->visible[$cell_name] == 0) {
+                    if (!$this->visible->member(new Point($col, $this->maxrow))) {
                         continue;
                     }
                 }
@@ -1243,8 +1267,7 @@ class T_SVG {
         if ($this->coords["left"]) {
             for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
                 if ($this->coords["left"] == 1) {
-                    $cell_name = hexboard_make_cell_name($row, $this->mincol);
-                    if ($this->visible[$cell_name] == 0) {
+                    if (!$this->visible->member(new Point($this->mincol, $row))) {
                         continue;
                     }
                 }
@@ -1258,8 +1281,7 @@ class T_SVG {
         if ($this->coords["right"]) {
             for ($row = $this->minrow; $row <= $this->maxrow; $row++) {
                 if ($this->coords["right"] == 1) {
-                    $cell_name = hexboard_make_cell_name($row, $this->maxcol);
-                    if ($this->visible[$cell_name] == 0) {
+                    if (!$this->visible->member(new Point($this->maxcol, $row))) {
                         continue;
                     }
                 }
@@ -1324,7 +1346,7 @@ function hexboard_make_board($board)
         for ($col = 0; $col < $cols; $col++) {
             $cell_name = hexboard_make_cell_name($row,$col);
             $move_number = $move_numbers[$cell_name];
-            if ($visible[$cell_name] == 0) {
+            if (!$visible->member(new Point($col, $row))) {
                 continue;
             } else if ($holdings[$cell_name] == 1) {
                 $output[] = $svg->draw_circle($row,
