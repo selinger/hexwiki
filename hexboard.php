@@ -977,12 +977,12 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             }
         } else {
             $cells = hexboard_extract_cell($s);
-            $move_number = hexboard_extract_move_number($s);
+            $label = hexboard_extract_label($s);
             $exp = new SetExpression($cells);
             $set = $exp->parse_set($cols, $rows);
             foreach ($set->members() as $p) {
                 $holdings->insert($p, $value);
-                $labels->insert($p, $move_number);
+                $labels->insert($p, $label);
             }
         }
     }
@@ -1051,7 +1051,7 @@ function is_move_label($s)
     return strlen($s) == 1 && ctype_lower($s);
 }
 
-function hexboard_extract_move_number($s)
+function hexboard_extract_label($s)
 {
     $parts = explode(":", $s);
     if (count($parts) == 1) {
@@ -1819,29 +1819,29 @@ function hexboard_make_board($board)
             if ($shade !== Board::SHADE_NONE) {
                 $output[] = $svg->draw_shade($row, $col, $shade);
             }
-            $move_number = $labels->lookup($p);
+            $label = $labels->lookup($p);
             if (!$visible->member($p)) {
                 continue;
             } else if ($holdings->lookup($p) == Board::RED) {
                 $output[] = $svg->draw_circle($row,
                                               $col,
                                               T_SVG::P_VERT,
-                                              $move_number | 0);
+                                              $label | 0);
             } 
             else if ($holdings->lookup($p) == Board::BLUE) {
                 $output[] = $svg->draw_circle($row,
                                               $col,
                                               T_SVG::P_HORIZ,
-                                              $move_number | 0);
+                                              $label | 0);
             }
-            else if (is_move_label($move_number)) {
+            else if (is_move_label($label)) {
                 $output[] = $svg->draw_letter($row,
                                               $col,
-                                              $move_number);
+                                              $label);
             }
-            else if ($move_number == "star") {
+            else if ($label == "star") {
 
-                if ($move_number === 0) {
+                if ($label === 0) {
                     Log::warning("0 defaulting to star");
                 }
 
@@ -1855,10 +1855,10 @@ function hexboard_make_board($board)
 
                 $output[] = $svg->draw_star($row, $col);
             }
-            else if ($move_number == "plus") {
+            else if ($label == "plus") {
                 $output[] = $svg->draw_plus($row, $col);
             }
-            else if ($move_number == "shade") {
+            else if ($label == "shade") {
                 $output[] = $svg->draw_shade($row, $col, Board::SHADE_GRAY);
             }
         }
