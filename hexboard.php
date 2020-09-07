@@ -809,54 +809,12 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     if ($cols > 26) { $cols = 26; }
 
     $visible_attrib = $args["visible"];
-    $visible_parts = explode(" ", $visible_attrib);
-    $visible = NULL;
-    $sign = "";
-    $first_sign = "";
-    foreach ($visible_parts as $s) {
-        if ($s[0] === "+" || $s[0] === "-") {
-            if ($first_sign === "") {
-                $first_sign = $s[0];
-            }
-            $sign = $s[0];
-            $s = G::substr($s, 1);
-        }
-        if ($s == "") {
-        } else {
-            $p = Point::fromCellName($s);
-            if ($p === NULL) {
-                // warning("Invalid cell name: {$s}");
-                continue;
-            }
-            if ($first_sign === "") {
-                $first_sign = "+";
-                $sign = "+";
-            }
-            if ($visible === NULL) {
-                switch ($first_sign) {
-                case "+":
-                default:
-                    $visible = new PointSet();
-                break;
-                case "-":
-                    $visible = PointSet::rectangle($cols, $rows);
-                    break;
-                }
-            }
-            $visible->set($p, $sign === "+");
-        }
+    if (trim($visible_attrib) == "") {
+        $visible_attrib = "all";
     }
-    if ($visible === NULL) {
-        switch ($first_sign) {
-        case "+":
-            $visible = new PointSet();
-        break;
-        case "-":
-        default:
-            $visible = PointSet::rectangle($cols, $rows);
-            break;
-        }
-    }
+    $visible_exp = new SetExpression($visible_attrib);
+    $visible = $visible_exp->parse_set($cols, $rows);
+    // process warnings...
 
     $edges_attrib = $args["edges"];
     if (trim($edges_attrib) == "") {
@@ -908,7 +866,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     }        
 
     $contents = $args["contents"];
-    $contents_parts = explode(" ", $contents);
+    $contents_parts = explode_well_bracketed(" ", $contents);
     $holdings = new PointMap(Board::BLANK);
     $move_numbers = new PointMap("");
     $value = 0;
@@ -921,13 +879,12 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             $value = Board::BLUE;
         } else if ($s == "E"){
             $value = Board::BLANK;
-        } else if (strlen($s) < 7){
-            $cell = hexboard_extract_cell($s);
+        } else {
+            $cells = hexboard_extract_cell($s);
             $move_number = hexboard_extract_move_number($s);
-            $p = Point::fromCellName($cell);
-            if ($p === NULL) {
-                // warning("Invalid cell name: {$cell}");
-            } else {
+            $exp = new SetExpression($cells);
+            $set = $exp->parse_set($cols, $rows);
+            foreach ($set->members() as $p) {
                 $holdings->insert($p, $value);
                 $move_numbers->insert($p, $move_number);
             }
@@ -953,6 +910,33 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->float = $float;
 
     return hexboard_make_board($board);
+}
+
+// Similar to explode(), but $c will not be treated as a delimiter if
+// it occurs between brackets. Nested brackets are respected.
+// Example: explode_well_bracketed(" ", "a b (c d (e f))") = ["a",
+// "b", "(c d (e f))"]. The delimiter $c should not itself contain
+// brackets, or else the behavior is ill-defined.
+function explode_well_bracketed($c, $s) {
+    $len = strlen($s);
+    $lenc = strlen($c);
+    $out = array ();
+    $cur = 0;
+    $nested = 0;
+    for ($i=0; $i<$len; $i++) {
+        if ($nested == 0 && G::substr($s, $i, $lenc) === $c) {
+            // found delimiter
+            $out[] = G::substr($s, $cur, $i-$cur);
+            $cur = $i + $lenc;
+            $i += $lenc - 1;
+        } else if ($s[$i] === "(") {
+            $nested++;
+        } else if ($nested > 0 && $s[$i] === ")") {
+            $nested--;
+        }
+    }
+    $out[] = G::substr($s, $cur, $i-$cur);
+    return $out;
 }
 
 function hexboard_extract_cell($s)
