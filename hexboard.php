@@ -657,7 +657,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                     $current_move++;
                 }
                 $p = Point::fromCellName($cell_name);
-                if ($p !== NULL) {
+                if ($p === NULL) {
+                    Log::warning("Invalid cell name: {$cell_name}");
+                } else {
                     $holdings->insert($p, Board::RED);
                     $move_numbers->insert($p, $move_number);
                 }
@@ -672,7 +674,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $current_move++;
             }
             $p = Point::fromCellName($cell_name);
-            if ($p !== NULL) {
+            if ($p === NULL) {
+                Log::warning("Invalid cell name: {$cell_name}");
+            } else {
                 $holdings->insert($p, Board::RED);
                 $move_numbers->insert($p, $move_number);
             }
@@ -684,21 +688,27 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $current_move++;
             }
             $p = Point::fromCellName($cell_name);
-            if ($p !== NULL) {
+            if ($p === NULL) {
+                Log::warning("Invalid cell name: {$cell_name}");
+            } else {
                 $holdings->insert($p, Board::BLUE);
                 $move_numbers->insert($p, $move_number);
             }
         } else if ($first == "S" || $first == "*"){
             $cell_name = $rest;
             $p = Point::fromCellName($cell_name);
-            if ($p !== NULL) {
+            if ($p === NULL) {
+                Log::warning("Invalid cell name: {$cell_name}");
+            } else {
                 $holdings->delete($p);
                 $move_numbers->insert($p, "star");
             }
         } else if ($first == "P" || $first == "+"){
             $cell_name = $rest;
             $p = Point::fromCellName($cell_name);
-            if ($p !== NULL) {
+            if ($p === NULL) {
+                Log::warning("Invalid cell name: {$cell_name}");
+            } else {
                 $holdings->delete($p);
                 $move_numbers->insert($p, "plus");
             }
@@ -711,7 +721,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
             $cell_name = hexboard_old_extract_cell_name($rest);
             $p = Point::fromCellName($cell_name);
-            if ($p !== NULL) {
+            if ($p === NULL) {
+                Log::warning("Invalid cell name: {$cell_name}");
+            } else {
                 $move_numbers->insert($p, $current_move);
                 $holdings->insert($p, $current_player);
             }
@@ -736,7 +748,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
         } else if (ctype_lower($first) && strlen($part) <= 3){
             $cell_name = $part;
             $p = Point::fromCellName($cell_name);
-            if ($p !== NULL) {
+            if ($p === NULL) {
+                Log::warning("Invalid cell name: {$cell_name}");
+            } else {
                 $holdings->insert($p, $current_player);
                 $move_numbers->insert($p, $numbered ? $current_move : "");
             }
@@ -860,7 +874,6 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     }
     $visible_exp = new SetExpression($visible_attrib);
     $visible = $visible_exp->parse_set($cols, $rows);
-    // process warnings...
 
     $edges_attrib = $args["edges"];
     if (trim($edges_attrib) == "") {
@@ -1069,19 +1082,9 @@ class SetExpression {
     private $text;
     private $previous_text;
 
-    public $warnings;
-
     public function __construct($s) {
         $this->text = (string)$s;
         $this->warnings = array ();
-    }
-
-    private function warning($s) {
-        $this->warnings[] = "<font color=\"red\">WARNING: " . $s . "</font><br>";
-    }
-
-    private function add_warnings($list) {
-        $this->warnings = array_merge($this->warnings, $list);
     }
 
     // Lexing
@@ -1211,7 +1214,7 @@ class SetExpression {
                 $op = PointSet::DIFFERENCE;
                 break;
             case SetExpression::LINE:
-                $this->warning("Unexpected symbol: --");
+                Log::warning("Unexpected symbol: --");
                 break;
             case SetExpression::CELL:
                 $points = array ();
@@ -1244,37 +1247,35 @@ class SetExpression {
                     break;
                 case "line":
                     if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
-                        $this->warning("keyword 'line' needs an argument");
+                        Log::warning("keyword 'line' needs an argument");
                         break;
                     }
                     $args = $tokens[$i+1]["value"];
                     $exp1 = new SetExpression($args);
                     $cells = $exp1->parse_celllist();
-                    $this->add_warnings($exp1->warnings);
                     $set1 = $set->multiline($cells);
                     $set->operation($op, $set1);                    
                     $i++;
                     break;
                 case "fill":
                     if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
-                        $this->warning("keyword 'fill' needs an argument");
+                        Log::warning("keyword 'fill' needs an argument");
                         break;
                     }
                     $args = $tokens[$i+1]["value"];
                     $exp1 = new SetExpression($args);
                     $cells = $exp1->parse_celllist();
-                    $this->add_warnings($exp1->warnings);
                     $set1 = $set->fill($cells);
                     $set->operation($op, $set1);                    
                     $i++;
                     break;
                 default:
-                    $this->warning("Unknown keyword: $keyword");
+                    Log::warning("Unknown keyword: $keyword");
                     break;
                 }
                 break;
             case SetExpression::ERROR:
-                $this->warning($tok["value"]);
+                Log::warning($tok["value"]);
                 continue;
                 break;
             }
@@ -1294,13 +1295,13 @@ class SetExpression {
                 $cells[] = $tok["value"];
                 break;
             case SetExpression::ERROR:
-                $this->warning($tok["value"]);
+                Log::warning($tok["value"]);
                 break;
             case SetExpression::BRACKET:
-                $this->warning("Unexpected: '(', expecting cell name");
+                Log::warning("Unexpected: '(', expecting cell name");
                 break;
             default:
-                $this->warning("Unexpected: '" . $tok["text"] . "', expecting cell name");
+                Log::warning("Unexpected: '" . $tok["text"] . "', expecting cell name");
                 break;
             }
         }
