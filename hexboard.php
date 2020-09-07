@@ -574,10 +574,17 @@ class Board
     const PARTIAL = 1; // show coordinates only next to visible cells
     const FULL = 2;    // show coordinates even next to invisible cells
 
-    // Values for holdings.
+    // Constants for holdings and shading.
     const BLANK = 0;
     const RED = 1;
     const BLUE = 2;
+    const SHADING = 3;
+
+    // Constants for shades.
+    const SHADE_NONE = 0;
+    const SHADE_GRAY = 1;
+    const SHADE_RED = 2;
+    const SHADE_BLUE = 3;
 
     // Board geometry:
     public $rows;  // number of rows (height).
@@ -594,6 +601,7 @@ class Board
                           // Each label is either a number or a
                           // string. "star" and "plus" have special
                           // meanings.
+    public $shading;  // a PointMap assigning a shade to cells.
 
     // CSS properties:
     public $float;  // CSS float? "left", "right", or ""
@@ -629,6 +637,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $cols = 0;
     $holdings = new PointMap(Board::BLANK);
     $move_numbers = new PointMap("");
+    $shading = new PointMap(Board::SHADE_NONE);
     $coords = array();
 
     $current_move = 1;
@@ -795,6 +804,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->edges = array ("left" => true, "top" => true, "right" => true, "bottom" => true);
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
+    $board->shading = $shading;
     $board->float = "";
 
     return hexboard_make_board($board) . Log::get();
@@ -927,8 +937,9 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $contents = $args["contents"];
     $contents_parts = explode_well_bracketed(" ", $contents);
     $holdings = new PointMap(Board::BLANK);
+    $shading = new PointMap(Board::SHADE_NONE);
     $move_numbers = new PointMap("");
-    $value = 0;
+    $value = Board::BLANK;
 
     foreach ($contents_parts as $s){
         if ($s == ""){
@@ -938,6 +949,16 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             $value = Board::BLUE;
         } else if ($s == "E"){
             $value = Board::BLANK;
+        } else if ($s == "S"){
+            $value = Board::SHADING;
+        } else if ($value == Board::SHADING) {
+            $cells = hexboard_extract_cell($s);
+            $shade = hexboard_extract_shade($s);
+            $exp = new SetExpression($cells);
+            $set = $exp->parse_set($cols, $rows);
+            foreach ($set->members() as $p) {
+                $shading->insert($p, $shade);
+            }
         } else {
             $cells = hexboard_extract_cell($s);
             $move_number = hexboard_extract_move_number($s);
@@ -966,6 +987,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->edges = $edges;
     $board->holdings = $holdings;
     $board->move_numbers = $move_numbers;
+    $board->shading = $shading;
     $board->float = $float;
 
     return hexboard_make_board($board) . Log::get();
@@ -1028,6 +1050,32 @@ function hexboard_extract_move_number($s)
         return $parts[0];
     } else {
         return intval($parts[0]);
+    }
+}
+
+function hexboard_extract_shade($s)
+{
+    $parts = explode(":", $s);
+    if (count($parts) == 1){
+        return Board::SHADE_GRAY;
+    }
+    switch ($parts[0]) {
+    case "none":
+        return Board::SHADE_NONE;
+        break;
+    case "gray":
+        return Board::SHADE_GRAY;
+        break;
+    case "red":
+        return Board::SHADE_RED;
+        break;
+    case "blue":
+        return Board::SHADE_BLUE;
+        break;
+    default:
+        Log::warning("Unknown shading: " . $parts[0]);
+        return Board::SHADE_GRAY;
+        break;
     }
 }
 
@@ -1324,7 +1372,7 @@ class T_SVG {
 
     private $HEX_LINE_WIDTH = 5;
     private $EDGE_LINE_WIDTH = 30;
-    private $FILL_COLOR = "#f4f4f4";
+    private $FILL_COLOR = "#f6f6f6";
     private $HEX_GRID_COLOR = "black";
     private $HORIZ_COLOR = "blue";
     private $HORIZ_RING_COLOR = "black";
@@ -1334,7 +1382,11 @@ class T_SVG {
     private $CIRC_LABEL_COLOR = "white";
     private $GRID_LABEL_COLOR = "black";
     private $LETTER_LABEL_COLOR = "black";
-    private $SHADE_COLOR = "darkgray";
+    private $color_from_shade = array (
+        Board::SHADE_GRAY => "#d8d8d8",
+        Board::SHADE_RED => "#ffd4d0",
+        Board::SHADE_BLUE => "#d0e8ff",
+    );
 
     const P_HORIZ = 0;  // horiz player
     const P_VERT  = 1;  // vert  player
@@ -1622,11 +1674,12 @@ class T_SVG {
         return "<line stroke-linecap=\"butt\" stroke-width=\"8\" stroke=\"black\" x1=\"$x1\" y1=\"$this->y\" x2=\"$x2\" y2=\"$this->y\"/><line stroke-linecap=\"butt\" stroke-width=\"8\" stroke=\"black\" x1=\"$this->x\" y1=\"$y1\" x2=\"$this->x\" y2=\"$y2\"/>";
     }
     
-    public function draw_shade($row,$col) 
+    public function draw_shade($row, $col, $shade)
     {
         $this->ij_to_xy($row,$col);
         $yy = $this->y + 82;
-        return "<path class=\"bodypath\" style=\"fill:$this->SHADE_COLOR;\" d=\"M$this->x,{$yy}l71,-41v-82l-71,-41l-71,41v82z\"/>";
+        $color = $this->color_from_shade[$shade];
+        return "<path class=\"bodypath\" style=\"fill:$color;\" d=\"M$this->x,{$yy}l71,-41v-82l-71,-41l-71,41v82z\"/>";
     }
     
     public function draw_star($row,$col) {
@@ -1731,6 +1784,7 @@ function hexboard_make_board($board)
     $edges = $board->edges;
     $holdings = $board->holdings;
     $move_numbers = $board->move_numbers;
+    $shading = $board->shading;
     $float = $board->float;
 
     $output = array();
@@ -1747,6 +1801,10 @@ function hexboard_make_board($board)
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
             $p = new Point($col, $row);
+            $shade = $shading->lookup($p);
+            if ($shade !== Board::SHADE_NONE) {
+                $output[] = $svg->draw_shade($row, $col, $shade);
+            }
             $move_number = $move_numbers->lookup($p);
             if (!$visible->member($p)) {
                 continue;
@@ -1787,7 +1845,7 @@ function hexboard_make_board($board)
                 $output[] = $svg->draw_plus($row, $col);
             }
             else if ($move_number == "shade") {
-                $output[] = $svg->draw_shade($row, $col);
+                $output[] = $svg->draw_shade($row, $col, Board::SHADE_GRAY);
             }
         }
     }
