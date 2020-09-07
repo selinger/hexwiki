@@ -771,10 +771,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             $current_player = Board::otherPlayer($current_player);
         } else if ($part == "numbered") {
             $numbered = true;
-            $alternate = true;
         } else if ($part == "unnumbered") {
             $numbered = false;
-            $alternate = true;
         } else if ($part == "N:on") {
             $n_on = true;
         } else if ($part == "N:off") {
@@ -785,6 +783,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
         } else if ($part == "blue") {
             $current_player = 2;
             $alternate = false;
+        } else if ($part == "play") {
+            $alternate = true;
         } else if (ctype_lower($first) && strlen($part) <= 3) {
             $cell_name = $part;
             $p = Point::fromCellName($cell_name);
