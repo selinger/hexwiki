@@ -1103,26 +1103,24 @@ class SetExpression {
                         "text" => G::substr($text, 0, $i+1)
                         ];
             }
-        } else if (preg_match('/^([a-z])([1-9][0-9]*)((.|\n)*)/', $text, $matches)) {
-            $col_name = $matches[1];
-            $row_name = $matches[2];
-            $rest = $matches[3];
-            $col = ord($col_name) - ord('a');
-            $row = intval($row_name, 10) - 1;
-            $this->text = $rest;
+        } else if (preg_match('/^[a-z]+[1-9][0-9]*/', $text, $matches)) {
+            $cell_name = $matches[0];
+            $cell = Point::fromCellName($cell_name);
+            $this->text = G::substr($text, strlen($cell_name));
+            $col = $cell->x;
+            $row = $cell->y;
             if ($col < 0 || $col >= 26 || $row < 0 || $row >= 26) {
                 return ["type" => SetExpression::ERROR,
-                        value => "Cell out of range: {$col_name}{$row_name}"
+                        value => "Invalid cell name: {$cell_name}"
                         ];
             }
             return ["type" => SetExpression::CELL,
-                    "value" => new Point($col, $row),
-                    "text" => "{$col_name}{$row_name}"
+                    "value" => $cell,
+                    "text" => "{$cell_name}"
                     ];
-        } else if (preg_match('/^([a-zA-Z]+)((.|\n)*)/', $text, $matches)) {
-            $value = $matches[1];
-            $rest = $matches[2];
-            $this->text = $rest;
+        } else if (preg_match('/^[a-zA-Z]+/', $text, $matches)) {
+            $value = $matches[0];
+            $this->text = G::substr($text, strlen($value));
             return ["type" => SetExpression::KEYWORD,
                     "value" => $value,
                     "text" => $value
