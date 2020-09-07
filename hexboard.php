@@ -598,8 +598,12 @@ class Board
     // Board contents:
     public $holdings; // a PointMap assigning EMPTY, RED, or BLUE to cells.
     public $labels;   // a PointMap assigning labels to cells. Each
-                      // label is either a number or a string. "star"
-                      // and "plus" have special meanings.
+                      // label is either a number, a single letter,
+                      // or one of the special values "star", "plus",
+                      // or "arrow0" .. "arrow11". The value "shade"
+                      // is currently supported for backward
+                      // compatibility but will be removed. The values
+                      // 0 and "" both represent no label.
     public $shading;  // a PointMap assigning a shade to cells.
 
     // CSS properties:
@@ -814,7 +818,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->shading = $shading;
     $board->float = "";
 
-    return hexboard_make_board($board) . Log::get();
+    return T_SVG::hexboard_make_board($board) . Log::get();
 }
 
 function hexboard_holding_row_element($ch)
@@ -1006,7 +1010,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->shading = $shading;
     $board->float = $float;
 
-    return hexboard_make_board($board) . Log::get();
+    return T_SVG::hexboard_make_board($board) . Log::get();
 }
 
 // Similar to explode(), but $c will not be treated as a delimiter if
@@ -1046,9 +1050,9 @@ function hexboard_extract_cell($s)
     }
 }
 
-function is_move_label($s)
+function is_letter($s)
 {
-    return strlen($s) == 1 && ctype_lower($s);
+    return preg_match('/^[a-zA-Z]$/', $s);
 }
 
 function hexboard_extract_label($s)
@@ -1056,16 +1060,37 @@ function hexboard_extract_label($s)
     $parts = explode(":", $s);
     if (count($parts) == 1) {
         return 0;
-    } else if ($parts[0] == '*') {
-        return 'star';
-    } else if ($parts[0] == '+') {
-        return 'plus';
-    } else if ($parts[0] == '#') {
-        return 'shade';
-    } else if (is_move_label($parts[0])) {
-        return $parts[0];
+    }
+    $label = $parts[0];
+
+    $assoc = array (
+        "*" => "star",
+        "+" => "plus",
+        "#" => "shade",
+        "↑" => "arrow0",
+        "↗" => "arrow2",
+        "→" => "arrow3",
+        "↘" => "arrow4",
+        "↓" => "arrow6",
+        "↙" => "arrow8",
+        "←" => "arrow9",
+        "↖" => "arrow10",
+    );
+
+    if (array_key_exists($label, $assoc)) {
+        return $assoc[$label];
+    } else if (is_letter($label)) {
+        return $label;
+    } else if (preg_match('/^[0-9]+$/', $label)) {
+        return intval($label);
+    } else if (preg_match('/^arrow\(([0-9]+)\)$/', $label, $matches)) {
+        $clock = intval($matches[1]) % 12;
+        return "arrow{$clock}";
+    } else if ($label == "") {
+        return "";
     } else {
-        return intval($parts[0]);
+        Log::warning("Invalid label: {$label}");
+        return "";
     }
 }
 
@@ -1399,13 +1424,10 @@ class T_SVG {
     private $COORD_LABEL_COLOR = "black";
     private $LETTER_LABEL_COLOR = "black";
     private $color_from_shade = array (
-        Board::SHADE_GRAY => "#d8d8d8",
-        Board::SHADE_RED => "#ffd4d0",
-        Board::SHADE_BLUE => "#d0e8ff",
+        Board::SHADE_GRAY => "#c8c8c8",
+        Board::SHADE_RED => "#ffc4c0",
+        Board::SHADE_BLUE => "#c0d8ff",
     );
-
-    const P_HORIZ = 0;  // horiz player
-    const P_VERT  = 1;  // vert  player
 
     private $svg_142;   // 142 viewport units (hex cell width) in svg units
     private $svg_unit_name;  // "px" or "mm"
@@ -1626,11 +1648,6 @@ class T_SVG {
         return implode("", $text);
     }
 
-    private function starline_def()
-    {
-        return "  <line id=\"starline\" x1=\"0\" y1=\"-30\" x2=\"0\" y2=\"30\" style=\"stroke-width:8; stroke:black; stroke-linecap:butt;\"/>";
-    }
-
     private function fill_bbox()
     {
         return "<path fill=\"lightgray\" stroke=\"none\" d=\"M0,0v{$this->view_hgt}h{$this->view_wid}v-{$this->view_hgt}z\"/>";
@@ -1656,36 +1673,69 @@ class T_SVG {
         return implode("", $text);
     }
 
-    public function draw_circle($row, $col, $player, $label_nr) 
+    public function draw_circle($row, $col, $player) 
     {
         $this->ij_to_xy($row, $col);
-        $class_name = $player == T_SVG::P_HORIZ ? 'horizcirc' : 'vertcirc';
+        $class_name = $player == Board::RED ? 'vertcirc' : 'horizcirc';
         $text = "<circle class=\"$class_name\" cx=\"$this->x\" cy=\"$this->y\" r=\"$this->CIRC_RADIUS\"/>";
-        if ($label_nr > 0) {
-            $yy = $this->y + 22;
-            $text .= "<text class=\"circlabel\" font-size=\"67\" x=\"$this->x\" y=\"$yy\">$label_nr</text>";
-        }
         return $text;
     }
 
-    public function draw_letter($row, $col, $label_nr)
+    // Labels are styled differently depending on whether they are on
+    // a stone or on an empty cell. The following constants are used
+    // to specify the styling.
+    const STYLE_CIRCLABEL = 0;
+    const STYLE_LETTERLABEL = 1;
+
+    public function draw_label($row, $col, $label, $style)
+    {
+        if ($label === "" || $label === 0) {
+            return;
+        } else if ($label === "star") {
+            return $this->draw_star($row, $col, $style);
+        } else if ($label === "plus") {
+            return $this->draw_plus($row, $col, $style);
+        } else if ($label === "shade") {
+            Log::warning("Legacy behavior: # for shade");  // deprecated
+            return $this->draw_shade($row, $col, Board::SHADE_GRAY);
+        } else if (G::substr($label, 0, 5) === "arrow") {
+            $dir = intval(G::substr($label, 5));
+            return $this->draw_arrow($row, $col, $dir, $style);
+        } else {
+            return $this->draw_string($row, $col, (string)$label, $style);
+        }
+    }
+
+    public function draw_string($row, $col, $label, $style)
     {
         $this->ij_to_xy($row, $col);
-        $text = "";
-        if (true) {
-            $xx = $this->x;
-            $yy = $this->y + 22;
-            $text .= "<text class=\"letterlabel\" font-size=\"67\" x=\"$xx\" y=\"$yy\">$label_nr</text>";
-        }
+        $xx = $this->x;
+        $yy = $this->y + 22;
+        $class = $style == STYLE_CIRCLABEL ? "circlabel" : "letterlabel";
+        $text = "<text class=\"$class\" font-size=\"67\" x=\"$xx\" y=\"$yy\">$label</text>";
         return $text;
     }
     
-    public function draw_plus($row, $col) 
+    public function draw_plus($row, $col, $style)
     {
         $this->ij_to_xy($row, $col);
         $x1 = $this->x - 25;  $x2 = $this->x + 25;
         $y1 = $this->y - 25;  $y2 = $this->y + 25;
-        return "<line stroke-linecap=\"butt\" stroke-width=\"8\" stroke=\"black\" x1=\"$x1\" y1=\"$this->y\" x2=\"$x2\" y2=\"$this->y\"/><line stroke-linecap=\"butt\" stroke-width=\"8\" stroke=\"black\" x1=\"$this->x\" y1=\"$y1\" x2=\"$this->x\" y2=\"$y2\"/>";
+        $color = $style == STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == STYLE_CIRCLABEL ? 9 : 8;
+        return "<path stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$this->y}L{$x2},{$this->y}M{$this->x},{$y1}L{$this->x},{$y2}\"/>";
+    }
+    
+    public function draw_arrow($row, $col, $dir, $style)
+    {
+        $this->ij_to_xy($row, $col);
+        $x1 = -20;  $x2 = 20;
+        $y1 = -25;  $y2 = 25;
+        $y = -2;
+        $angle = $dir * 30;
+        $color = $style == STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == STYLE_CIRCLABEL ? 9 : 8;
+        return "<path transform=\"translate({$this->x},{$this->y}) rotate({$angle})\" fill=\"none\" stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$y}L0,{$y1}L{$x2},{$y}M0,{$y1}L0,{$y2}\"/>";
     }
     
     public function draw_shade($row, $col, $shade)
@@ -1696,11 +1746,15 @@ class T_SVG {
         return "<path class=\"bodypath\" style=\"fill:$color;\" d=\"M$this->x,{$yy}l71,-41v-82l-71,-41l-71,41v82z\"/>";
     }
     
-    public function draw_star($row, $col) {
+    public function draw_star($row, $col, $style) {
         $this->ij_to_xy($row, $col);
         $theta = 58;
         $minus_theta = 360 - $theta;
-        return "<use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y)\"/><use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y) rotate($theta)\"/><use xlink:href=\"#starline\" transform=\"translate($this->x,$this->y) rotate($minus_theta)\"/>";
+        $y1 = -30;
+        $y2 = 30;
+        $color = $style == STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == STYLE_CIRCLABEL ? 9 : 8;
+        return "<g transform=\"translate({$this->x},{$this->y})\" fill=\"none\" stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\"><path d=\"M0,{$y1}L0,{$y2}\"/><path transform=\"rotate($theta)\" d=\"M0,{$y1}L0,{$y2}\"/><path transform=\"rotate($minus_theta)\" d=\"M0,{$y1}L0,{$y2}\"/></g>";
     }
 
     private function draw_coord_labels() {
@@ -1772,7 +1826,6 @@ class T_SVG {
         $text[] = $this->style();
         $text[] = $this->shadow_def();
         $text[] = $this->edge_defs();
-        $text[] = $this->starline_def();
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors bounding box for testing
         $text[] = "<g>";
@@ -1787,84 +1840,59 @@ class T_SVG {
     {
         return "</svg>";
     }
-}
 
-function hexboard_make_board($board)
-{
-    $rows = $board->rows;
-    $cols = $board->cols;
-    $coords = $board->coords;
-    $visible = $board->visible;
-    $edges = $board->edges;
-    $holdings = $board->holdings;
-    $labels = $board->labels;
-    $shading = $board->shading;
-    $float = $board->float;
-
-    $output = array();
-
-    $svg = new T_SVG($board, "38px");
-
-    if ($float == "left" || $float == "right") {
-        $output[] = '<div class="t' . $float . '">';
-    } else {
-        $output[] = "<div>";
-    }
-
-    $output[] = $svg->header();
-    for ($row = 0; $row < $rows; $row++) {
-        for ($col = 0; $col < $cols; $col++) {
-            $p = new Point($col, $row);
-            $shade = $shading->lookup($p);
-            if ($shade !== Board::SHADE_NONE) {
-                $output[] = $svg->draw_shade($row, $col, $shade);
-            }
-            $label = $labels->lookup($p);
-            if (!$visible->member($p)) {
-                continue;
-            } else if ($holdings->lookup($p) == Board::RED) {
-                $output[] = $svg->draw_circle($row,
-                                              $col,
-                                              T_SVG::P_VERT,
-                                              $label | 0);
-            } 
-            else if ($holdings->lookup($p) == Board::BLUE) {
-                $output[] = $svg->draw_circle($row,
-                                              $col,
-                                              T_SVG::P_HORIZ,
-                                              $label | 0);
-            }
-            else if (is_move_label($label)) {
-                $output[] = $svg->draw_letter($row,
-                                              $col,
-                                              $label);
-            }
-            else if ($label == "star") {
-
-                if ($label === 0) {
-                    Log::warning("0 defaulting to star");
+    function hexboard_make_board($board)
+    {
+        $rows = $board->rows;
+        $cols = $board->cols;
+        $coords = $board->coords;
+        $visible = $board->visible;
+        $edges = $board->edges;
+        $holdings = $board->holdings;
+        $labels = $board->labels;
+        $shading = $board->shading;
+        $float = $board->float;
+        
+        $output = array();
+        
+        $svg = new T_SVG($board, "38px");
+        
+        if ($float == "left" || $float == "right") {
+            $output[] = '<div class="t' . $float . '">';
+        } else {
+            $output[] = "<div>";
+        }
+        
+        $output[] = $svg->header();
+        for ($row = 0; $row < $rows; $row++) {
+            for ($col = 0; $col < $cols; $col++) {
+                $p = new Point($col, $row);
+                if (!$visible->member($p)) {
+                    continue;
                 }
-
-                // Note: since 0 == "star" evaluates to TRUE (due to
-                // string-to-integer conversion), an empty cell with a
-                // label of 0, or an explicitly created empty cell
-                // with no label (which defaults to 0), will be shown
-                // with a star. This features was undocumented (and
-                // likely unintentional), but since some existing
-                // diagrams use it, we will keep this behavior.
-
-                $output[] = $svg->draw_star($row, $col);
-            }
-            else if ($label == "plus") {
-                $output[] = $svg->draw_plus($row, $col);
-            }
-            else if ($label == "shade") {
-                $output[] = $svg->draw_shade($row, $col, Board::SHADE_GRAY);
+                $shade = $shading->lookup($p);
+                if ($shade !== Board::SHADE_NONE) {
+                    $output[] = $svg->draw_shade($row, $col, $shade);
+                }
+                $label = $labels->lookup($p);
+                $piece = $holdings->lookup($p);
+                if ($piece == Board::RED || $piece == Board::BLUE) {
+                    $output[] = $svg->draw_circle($row, $col, $piece);
+                    $output[] = $svg->draw_label($row, $col, $label, T_SVG::STYLE_CIRCLABEL);
+                } else {
+                    if ($label === 0) {
+                        // deprecated
+                        Log::warning("Legacy behavior: 0 defaulting to star");
+                        $label = "star";
+                    }                    
+                    $output[] = $svg->draw_label($row, $col, $label, T_SVG::STYLE_LETTERLABEL);
+                }
             }
         }
+        $output[] = $svg->trailer();
+        $output[] = "</div>";
+        
+        return implode("", $output);
     }
-    $output[] = $svg->trailer();
-    $output[] = "</div>";
 
-    return implode("", $output);
 }
