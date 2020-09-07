@@ -72,6 +72,14 @@ class G
 // ----------------------------------------------------------------------
 // ** Naming of rows and columns
 
+// We limit the size of the Hex board to 26 x 26 (among other reasons,
+// to avoid crashing the server if a user requests a gigantic board).
+// But this limitation is not hardwired in the code. Change the next
+// two constants to permit larger boards. Note that columns will then
+// be labelled as a..z, aa..zz, aaa..zzz and so on.
+const HEX_MAX_ROWS = 26;
+const HEX_MAX_COLUMNS = 26;
+
 // Internally, we use (x,y) to denote the Hex cell at column x and row
 // y, both zero-based. For example, a1 = (0,0), a2 = (0,1). The
 // following functions convert between coordinates and their
@@ -85,9 +93,8 @@ function hex_row_from_string ($s) {
     return (int)$s - 1;
 }
 
-// Although we limit the size of the Hex board to 26 x 26, it is good
-// not to hardwire this limitation in the code. We use the following
-// naming scheme for columns: a..z, aa..zz, aaa..zzz, and so on.
+// Convert a column number to its name: a..z, aa..zz, aaa..zzz, and so
+// on.
 function hex_col_to_string ($x) {
     if ($x < 0) {
         return "!" . hex_col_to_string(-1-$x);
@@ -537,8 +544,8 @@ class Board
     const BLUE = 2;
 
     // Board geometry:
-    public $rows;  // number of rows (height), in the range 0, ..., 26
-    public $cols;  // number of columns (width), in the range 0, ..., 26
+    public $rows;  // number of rows (height).
+    public $cols;  // number of columns (width).
     public $coords;  // show which coordinates? Assign NONE, PARTIAL, FULL to
                      // "left", "right", "top", "bottom". Undefined = NONE.
     public $edges;   // which edges are visible? Assign true/false to
@@ -707,8 +714,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             $row = hex_row_from_string($rowname);
             
             $len = strlen($contents);
-            if ($len > 26){
-                $len = 26;
+            if ($len > HEX_MAX_COLUMNS){
+                $len = HEX_MAX_COLUMNS;
             }
 
             for ($i = 0; $i < $len; $i++){
@@ -723,8 +730,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
 
     if ($rows < 0) { $rows = 0; }
     if ($cols < 0) { $cols = 0; }
-    if ($rows > 26) { $rows = 26; }
-    if ($cols > 26) { $cols = 26; }
+    if ($rows > HEX_MAX_ROWS) { $rows = HEX_MAX_ROWS; }
+    if ($cols > HEX_MAX_COLUMNS) { $cols = HEX_MAX_COLUMNS; }
 
     $visible = PointSet::rectangle($cols, $rows);
 
@@ -805,8 +812,8 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $cols = intval($cols);
     if ($rows < 0) { $rows = 0; }
     if ($cols < 0) { $cols = 0; }
-    if ($rows > 26) { $rows = 26; }
-    if ($cols > 26) { $cols = 26; }
+    if ($rows > HEX_MAX_ROWS) { $rows = HEX_MAX_ROWS; }
+    if ($cols > HEX_MAX_COLUMNS) { $cols = HEX_MAX_COLUMNS; }
 
     $visible_attrib = $args["visible"];
     if (trim($visible_attrib) == "") {
@@ -1109,7 +1116,7 @@ class SetExpression {
             $this->text = G::substr($text, strlen($cell_name));
             $col = $cell->x;
             $row = $cell->y;
-            if ($col < 0 || $col >= 26 || $row < 0 || $row >= 26) {
+            if ($col < 0 || $col >= HEX_MAX_COLUMNS || $row < 0 || $row >= HEX_MAX_ROWS) {
                 return ["type" => SetExpression::ERROR,
                         value => "Invalid cell name: {$cell_name}"
                         ];
