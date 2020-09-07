@@ -62,6 +62,42 @@ class G
 }
 
 // ----------------------------------------------------------------------
+// * Logging
+
+// A simple logging facility.
+class Log 
+{
+    // A global variable to hold log messages and warnings.
+    function init() {
+        global $log_output;
+        $log_output = array ();
+    }
+    
+    // Write a debug message.
+    function debug($string) {
+        global $log_output;
+        
+        $log_output[] = "DEBUG: " . $string . "<br>";
+    }
+    
+    // Write a user warning. We use this for things like syntax errors in
+    // the Hex tags.
+    function warning($string) {
+        global $log_output;
+        
+        $log_output[] = "<font color=\"red\">WARNING: " . $string . "</font><br>";
+    }
+    
+    // Retrieve log and warning messages.
+    function get() {
+        global $log_output;
+        $s = implode("", $log_output);
+        Log::init();
+        return $s;
+    }
+}
+
+// ----------------------------------------------------------------------
 // * Data structures
 
 // The code is organized into a frontend (which parses the <hex> and
@@ -582,6 +618,8 @@ class Board
 
 function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
 {
+    Log::init();
+
     $input = str_replace("\n", " ", $input);
     $input = str_replace("\t", " ", $input);
     $input = str_replace(",", " ", $input);
@@ -745,7 +783,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->move_numbers = $move_numbers;
     $board->float = "";
 
-    return '<br>' . hexboard_make_board($board);
+    return hexboard_make_board($board) . Log::get();
 }
 
 function hexboard_holding_row_element($ch)
@@ -799,6 +837,7 @@ function hexboard_old_extract_cell_name($s)
 
 function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 {
+    Log::init();
     $size = $args["size"];
     $size_parts = explode("x", $size);
     if (count($size_parts) >= 2){
@@ -916,7 +955,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->move_numbers = $move_numbers;
     $board->float = $float;
 
-    return hexboard_make_board($board);
+    return hexboard_make_board($board) . Log::get();
 }
 
 // Similar to explode(), but $c will not be treated as a delimiter if
@@ -1728,6 +1767,10 @@ function hexboard_make_board($board)
                                               $move_number);
             }
             else if ($move_number == "star") {
+
+                if ($move_number === 0) {
+                    Log::warning("0 defaulting to star");
+                }
 
                 // Note: since 0 == "star" evaluates to TRUE (due to
                 // string-to-integer conversion), an empty cell with a
