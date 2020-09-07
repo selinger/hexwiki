@@ -570,6 +570,8 @@ class Board
     }
 }
 
+// ----------------------------------------------------------------------
+// * Parsing of <hex> tag
 
 function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
 {
@@ -785,6 +787,9 @@ function hexboard_old_extract_cell_name($s)
     return G::substr($s, $i);
 }
 
+// ----------------------------------------------------------------------
+// * Parsing of <hexboard> tag
+
 function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 {
     $size = $args["size"];
@@ -949,6 +954,335 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 
     return hexboard_make_board($board);
 }
+
+function hexboard_extract_cell($s)
+{
+    $parts = explode(":", $s);
+    if (count($parts) == 1){
+        return $parts[0];
+    } else {
+        return $parts[1];
+    }
+}
+
+function is_move_label($s)
+{
+    return strlen($s) == 1 && ctype_lower($s);
+}
+
+function hexboard_extract_move_number($s)
+{
+    $parts = explode(":", $s);
+    if (count($parts) == 1){
+        return 0;
+    } else if ($parts[0] == '*'){
+        return 'star';
+    } else if ($parts[0] == '+'){
+        return 'plus';
+    } else if ($parts[0] == '#'){
+        return 'shade';
+    } else if (is_move_label($parts[0])){
+        return $parts[0];
+    } else {
+        return intval($parts[0]);
+    }
+}
+
+// ----------------------------------------------------------------------
+// ** Parsing of set expressions.
+
+// Set expressions are defined as follows:
+// 
+// <cell> is a cell name, such as a1.
+//
+// <cells> is a list of cells, which can be comma or whitespace
+// separated (or a combination thereof).
+//
+// <atomic> ::= <cell>[--<cell>]* 
+//            | fill(<cells>) 
+//            | line(<cells>)
+//            | (<set>)
+//            | all
+//            | none
+// 
+// <set> ::= (<sign>? <atomic>)*
+// 
+// Examples:
+// 
+// a1                    - the cell a1
+// a1--a5                - the line from a1 to a5, i.e., {a1, a2, a3, a4, a5}
+// a1--a3--c3            - polyline {a1, a2, a3, b3, c3}
+// line(a1, a5)          - synonym of a1--a5
+// fill(a1, a3, a4, d1)  - the polygon with corners a1, a3, a4, d1.
+// set1 - set2           - the difference between two sets
+// set1 + set2           - the union of two sets
+// -set                  - the complement of a set - synonym of all - set.
+// 
+// These can be used in various attributes, such as:
+// 
+// visible="fill(a1,a3,a4,d1) - b2"
+// contents="R 1:fill(a1,a3,a4,d1) 2:line(b5,c3) E *:e4--e7"
+// 
+// Any set expression that contains spaces must be enclosed in
+// parentheses if it appears as part of a list of things that are
+// themselves separated by spaces. For example
+// 
+// contents="R 1:a1 a2"
+// 
+// is different from
+//
+// contents="R 1:(a1 a2)"
+//
+// The latter could also be written contents="R 1:a1+a2
+
+class SetExpression {
+    private $text;
+    private $previous_text;
+
+    public $warnings;
+
+    public function __construct($s) {
+        $this->text = (string)$s;
+        $this->warnings = array ();
+    }
+
+    private function warning($s) {
+        $this->warnings[] = "<font color=\"red\">WARNING: " . $s . "</font><br>";
+    }
+
+    private function add_warnings($list) {
+        $this->warnings = array_merge($this->warnings, $list);
+    }
+
+    // Lexing
+
+    // A token is either a cell name, a bracketed expression, "+",
+    // "-", "--", or one of the keywords "line", "fill", "all",
+    // "none".  Whitespace and commas between tokens are ignored.
+
+    // Token types
+    const CELL = 0;      // a cell name, such as a1
+    const BRACKET = 1;   // a well-bracketed string "(...)"
+    const PLUS = 2;      // "+"
+    const MINUS = 3;     // "-"
+    const LINE = 4;      // "--"
+    const KEYWORD = 5;   // a keyword, such as "fill"
+    const ERROR = 6;     // unrecognized token
+    const EOF = 7;       // end of string
+
+    // Read the next token.
+    public function read_token() {
+        $text = $this->text;
+        $this->previous_text = $text;
+        while (true) {
+            $c = G::substr($text, 0, 1);
+            if (ctype_space($c) || $c == ",") {
+                $text = G::substr($text, 1);
+            } else {
+                break;
+            }
+        }
+        if ($text === "") {
+            return ["type" => SetExpression::EOF];
+        } else if (G::substr($text, 0, 2) === "--") {
+            $this->text = G::substr($text, 2);
+            return ["type" => SetExpression::LINE, "text" => "--"];
+        } else if ($c === "+") {
+            $this->text = G::substr($text, 1);
+            return ["type" => SetExpression::PLUS, "text" => "+"];
+        } else if ($c === "-") {
+            $this->text = G::substr($text, 1);
+            return ["type" => SetExpression::MINUS, "text" => "-"];
+        } else if ($c === "(") {
+            // find matching parenthesis.
+            $parcount = 0;
+            for ($i=0; $i<strlen($text); $i++) {
+                $d = $text[$i];
+                if ($d === "(") {
+                    $parcount++;
+                } else if ($d === ")") {
+                    $parcount--;
+                }
+                if ($parcount == 0) {
+                    break;
+                }
+            }
+            if ($parcount != 0) {
+                $this->text = G::substr($text, 1);
+                return ["type" => SetExpression::ERROR,
+                        "value" => "Unclosed parenthesis"
+                        ];
+            } else {
+                $this->text = G::substr($text, $i+1);
+                return ["type" => SetExpression::BRACKET,
+                        "value" => G::substr($text, 1, $i-1),
+                        "text" => G::substr($text, 0, $i+1)
+                        ];
+            }
+        } else if (preg_match('/^([a-z])([1-9][0-9]*)((.|\n)*)/', $text, $matches)) {
+            $col_name = $matches[1];
+            $row_name = $matches[2];
+            $rest = $matches[3];
+            $col = ord($col_name) - ord('a');
+            $row = intval($row_name, 10) - 1;
+            $this->text = $rest;
+            if ($col < 0 || $col >= 26 || $row < 0 || $row >= 26) {
+                return ["type" => SetExpression::ERROR,
+                        value => "Cell out of range: {$col_name}{$row_name}"
+                        ];
+            }
+            return ["type" => SetExpression::CELL,
+                    "value" => new Point($col, $row),
+                    "text" => "{$col_name}{$row_name}"
+                    ];
+        } else if (preg_match('/^([a-zA-Z]+)((.|\n)*)/', $text, $matches)) {
+            $value = $matches[1];
+            $rest = $matches[2];
+            $this->text = $rest;
+            return ["type" => SetExpression::KEYWORD,
+                    "value" => $value,
+                    "text" => $value
+                    ];
+        } else {
+            $this->text = G::substr($text, 1);
+            return ["type" => SetExpression::ERROR,
+                    "value" => "Illegal character: '$c'"];
+        }
+    }
+
+    // Return a list of tokens.
+    public function tokenize() {
+        $tokens = array ();
+        while (true) {
+            $tok = $this->read_token();
+            if ($tok["type"] === SetExpression::EOF) {
+                break;
+            }
+            $tokens[] = $tok;
+        }
+        return $tokens;
+    }
+
+    // Parse a set expression and return a set.
+    public function parse_set($width, $height) {
+
+        $tokens = $this->tokenize();
+        $len = count($tokens);
+        $set = new PointSet();
+        if ($len > 0 && $tokens[0]["type"] == SetExpression::MINUS) {
+            $set = $set->rectangle($width, $height);
+        }
+        $op = PointSet::UNION;
+        for ($i = 0; $i < count($tokens); $i++) {
+            $tok = $tokens[$i];
+            switch ($tok["type"]) {
+            case SetExpression::PLUS:
+                $op = PointSet::UNION;
+                break;
+            case SetExpression::MINUS:
+                $op = PointSet::DIFFERENCE;
+                break;
+            case SetExpression::LINE:
+                $this->warning("Unexpected symbol: --");
+                break;
+            case SetExpression::CELL:
+                $points = array ();
+                $points[] = $tok["value"];
+                while ($i+2 < $len 
+                       && $tokens[$i+1]["type"] == SetExpression::LINE
+                       && $tokens[$i+2]["type"] == SetExpression::CELL) {
+                    $points[] = $tokens[$i+2]["value"];
+                    $i += 2;
+                }
+                $set1 = $set->multiline($points);
+                $set->operation($op, $set1);
+                break;
+            case SetExpression::BRACKET:
+                $nested = $tok["value"];
+                $exp1 = new SetExpression($nested);
+                $set1 = $exp1->parse_set($width, $height);
+                $set->operation($op, $set1);
+                break;
+            case SetExpression::KEYWORD:
+                $keyword = $tok["value"];
+                switch ($keyword) {
+                case "all":
+                    $set1 = $set->rectangle($width, $height);
+                    $set->operation($op, $set1);
+                    break;
+                case "none":
+                    $set1 = new PointSet();
+                    $set->operation($op, $set1);
+                    break;
+                case "line":
+                    if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
+                        $this->warning("keyword 'line' needs an argument");
+                        break;
+                    }
+                    $args = $tokens[$i+1]["value"];
+                    $exp1 = new SetExpression($args);
+                    $cells = $exp1->parse_celllist();
+                    $this->add_warnings($exp1->warnings);
+                    $set1 = $set->multiline($cells);
+                    $set->operation($op, $set1);                    
+                    $i++;
+                    break;
+                case "fill":
+                    if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
+                        $this->warning("keyword 'fill' needs an argument");
+                        break;
+                    }
+                    $args = $tokens[$i+1]["value"];
+                    $exp1 = new SetExpression($args);
+                    $cells = $exp1->parse_celllist();
+                    $this->add_warnings($exp1->warnings);
+                    $set1 = $set->fill($cells);
+                    $set->operation($op, $set1);                    
+                    $i++;
+                    break;
+                default:
+                    $this->warning("Unknown keyword: $keyword");
+                    break;
+                }
+                break;
+            case SetExpression::ERROR:
+                $this->warning($tok["value"]);
+                continue;
+                break;
+            }
+        }
+        return $set;
+    }
+
+    // Parse a list of cells and return an array
+    public function parse_celllist() {
+        $tokens = $this->tokenize();
+        $len = count($tokens);
+        $cells = array ();
+        for ($i = 0; $i < count($tokens); $i++) {
+            $tok = $tokens[$i];
+            switch ($tok["type"]) {
+            case SetExpression::CELL:
+                $cells[] = $tok["value"];
+                break;
+            case SetExpression::ERROR:
+                $this->warning($tok["value"]);
+                break;
+            case SetExpression::BRACKET:
+                $this->warning("Unexpected: '(', expecting cell name");
+                break;
+            default:
+                $this->warning("Unexpected: '" . $tok["text"] . "', expecting cell name");
+                break;
+            }
+        }
+        return $cells;
+    }
+
+}
+
+// ----------------------------------------------------------------------
+// * SVG backend
 
 class T_SVG {
     // Adjustable sizes listed below are in viewport coordinate units.
@@ -1274,7 +1608,6 @@ class T_SVG {
     }
 
     private function draw_grid_labels() {
-        $alpha = 'abcdefghijklmnopqrstuvwxyz';
         $text = array();
         if ($this->coords["top"]) {
             for ($col = $this->mincol; $col <= $this->maxcol; $col++) {
@@ -1286,7 +1619,7 @@ class T_SVG {
                 $this->ij_to_xy($this->minrow-1, $col);
                 $xx = $this->x + 13;
                 $yy = $this->y + 30;
-                $file = $alpha[$col];
+                $file = hex_col_to_string($col);
                 $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
             }
         }
@@ -1300,7 +1633,7 @@ class T_SVG {
                 $this->ij_to_xy($this->maxrow+1, $col);
                 $xx = $this->x - 13;
                 $yy = $this->y + 10;
-                $file = $alpha[$col];
+                $file = hex_col_to_string($col);
                 $text[] = "<text class=\"ilabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$file</text>";
             }
         }
@@ -1314,7 +1647,7 @@ class T_SVG {
                 $this->ij_to_xy($row, $this->mincol-1);
                 $xx = $this->x + 30;
                 $yy = $this->y + 20;
-                $rank = $row + 1;
+                $rank = hex_row_to_string($row);
                 $text[] = "<text class=\"llabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
             }
         }
@@ -1328,7 +1661,7 @@ class T_SVG {
                 $this->ij_to_xy($row, $this->maxcol+1);
                 $xx = $this->x - 30;
                 $yy = $this->y + 20;
-                $rank = $row + 1;
+                $rank = hex_row_to_string($row);
                 $text[] = "<text class=\"rlabel\" font-size=\"50\" x=\"$xx\" y=\"$yy\">$rank</text>";
             }
         }
@@ -1429,347 +1762,5 @@ function hexboard_make_board($board)
     $output[] = "</div>";
 
     return implode("",$output);
-}
-
-define("hexboard_column_names", "abcdefghijklmnopqrstuvwxyz");
-
-function hexboard_column_name($col)
-{
-    return G::substr(hexboard_column_names, $col, 1);
-}
-
-function hexboard_make_cell_name($row, $col)
-{
-    return hexboard_column_name($col) . ($row + 1);
-}
-
-function hexboard_extract_cell($s)
-{
-    $parts = explode(":", $s);
-    if (count($parts) == 1){
-        return $parts[0];
-    } else {
-        return $parts[1];
-    }
-}
-
-function is_move_label($s)
-{
-    return strlen($s) == 1 && ctype_lower($s);
-}
-
-function hexboard_extract_move_number($s)
-{
-    $parts = explode(":", $s);
-    if (count($parts) == 1){
-        return 0;
-    } else if ($parts[0] == '*'){
-        return 'star';
-    } else if ($parts[0] == '+'){
-        return 'plus';
-    } else if ($parts[0] == '#'){
-        return 'shade';
-    } else if (is_move_label($parts[0])){
-        return $parts[0];
-    } else {
-        return intval($parts[0]);
-    }
-}
-
-// ----------------------------------------------------------------------
-// Some functions for computing sets of points on a grid.
-
-// ----------------------------------------------------------------------
-// Parsing of set expressions.
-
-// Set expressions are defined as follows:
-// 
-// <cell> is a cell name, such as a1.
-//
-// <cells> is a list of cells, which can be comma or whitespace
-// separated (or a combination thereof).
-//
-// <atomic> ::= <cell>[--<cell>]* 
-//            | fill(<cells>) 
-//            | line(<cells>)
-//            | (<set>)
-//            | all
-//            | none
-// 
-// <set> ::= (<sign>? <atomic>)*
-// 
-// Examples:
-// 
-// a1                    - the cell a1
-// a1--a5                - the line from a1 to a5, i.e., {a1, a2, a3, a4, a5}
-// a1--a3--c3            - polyline {a1, a2, a3, b3, c3}
-// line(a1, a5)          - synonym of a1--a5
-// fill(a1, a3, a4, d1)  - the polygon with corners a1, a3, a4, d1.
-// set1 - set2           - the difference between two sets
-// set1 + set2           - the union of two sets
-// -set                  - the complement of a set - synonym of all - set.
-// 
-// These can be used in various attributes, such as:
-// 
-// visible="fill(a1,a3,a4,d1) - b2"
-// contents="R 1:fill(a1,a3,a4,d1) 2:line(b5,c3) E *:e4--e7"
-// 
-// Any set expression that contains spaces must be enclosed in
-// parentheses if it appears as part of a list of things that are
-// themselves separated by spaces. For example
-// 
-// contents="R 1:a1 a2"
-// 
-// is different from
-//
-// contents="R 1:(a1 a2)"
-//
-// The latter could also be written contents="R 1:a1+a2
-
-class SetExpression {
-    private $text;
-    private $previous_text;
-
-    public $warnings;
-
-    public function __construct($s) {
-        logg($s);
-        $this->text = (string)$s;
-        $this->warnings = array ();
-    }
-
-    private function warning($s) {
-        $this->warnings[] = "<font color=\"red\">WARNING: " . $s . "</font><br>";
-    }
-
-    private function add_warnings($list) {
-        $this->warnings = array_merge($this->warnings, $list);
-    }
-
-    // Lexing
-
-    // A token is either a cell name, a bracketed expression, "+",
-    // "-", "--", or one of the keywords "line", "fill", "all",
-    // "none".  Whitespace and commas between tokens are ignored.
-
-    // Token types
-    const CELL = 0;      // a cell name, such as a1
-    const BRACKET = 1;   // a well-bracketed string "(...)"
-    const PLUS = 2;      // "+"
-    const MINUS = 3;     // "-"
-    const LINE = 4;      // "--"
-    const KEYWORD = 5;   // a keyword, such as "fill"
-    const ERROR = 6;     // unrecognized token
-    const EOF = 7;       // end of string
-
-    // Read the next token.
-    public function read_token() {
-        $text = $this->text;
-        $this->previous_text = $text;
-        while (true) {
-            $c = G::substr($text, 0, 1);
-            if (ctype_space($c) || $c == ",") {
-                $text = G::substr($text, 1);
-            } else {
-                break;
-            }
-        }
-        if ($text === "") {
-            return ["type" => SetExpression::EOF];
-        } else if (G::substr($text, 0, 2) === "--") {
-            $this->text = G::substr($text, 2);
-            return ["type" => SetExpression::LINE, "text" => "--"];
-        } else if ($c === "+") {
-            $this->text = G::substr($text, 1);
-            return ["type" => SetExpression::PLUS, "text" => "+"];
-        } else if ($c === "-") {
-            $this->text = G::substr($text, 1);
-            return ["type" => SetExpression::MINUS, "text" => "-"];
-        } else if ($c === "(") {
-            // find matching parenthesis.
-            $parcount = 0;
-            for ($i=0; $i<strlen($text); $i++) {
-                $d = $text[$i];
-                if ($d === "(") {
-                    $parcount++;
-                } else if ($d === ")") {
-                    $parcount--;
-                }
-                if ($parcount == 0) {
-                    break;
-                }
-            }
-            if ($parcount != 0) {
-                $this->text = G::substr($text, 1);
-                return ["type" => SetExpression::ERROR,
-                        "value" => "Unclosed parenthesis"
-                        ];
-            } else {
-                $this->text = G::substr($text, $i+1);
-                return ["type" => SetExpression::BRACKET,
-                        "value" => G::substr($text, 1, $i-1),
-                        "text" => G::substr($text, 0, $i+1)
-                        ];
-            }
-        } else if (preg_match('/^([a-z])([1-9][0-9]*)((.|\n)*)/', $text, $matches)) {
-            $col_name = $matches[1];
-            $row_name = $matches[2];
-            $rest = $matches[3];
-            $col = ord($col_name) - ord('a');
-            $row = intval($row_name, 10) - 1;
-            $this->text = $rest;
-            if ($col < 0 || $col >= 26 || $row < 0 || $row >= 26) {
-                return ["type" => SetExpression::ERROR,
-                        value => "Cell out of range: {$col_name}{$row_name}"
-                        ];
-            }
-            return ["type" => SetExpression::CELL,
-                    "value" => new Point($col, $row),
-                    "text" => "{$col_name}{$row_name}"
-                    ];
-        } else if (preg_match('/^([a-zA-Z]+)((.|\n)*)/', $text, $matches)) {
-            $value = $matches[1];
-            $rest = $matches[2];
-            $this->text = $rest;
-            return ["type" => SetExpression::KEYWORD,
-                    "value" => $value,
-                    "text" => $value
-                    ];
-        } else {
-            $this->text = G::substr($text, 1);
-            return ["type" => SetExpression::ERROR,
-                    "value" => "Illegal character: '$c'"];
-        }
-    }
-
-    // Return a list of tokens.
-    public function tokenize() {
-        $tokens = array ();
-        while (true) {
-            $tok = $this->read_token();
-            if ($tok["type"] === SetExpression::EOF) {
-                break;
-            }
-            $tokens[] = $tok;
-        }
-        return $tokens;
-    }
-
-    // Parse a set expression and return a set.
-    public function parse_set($width, $height) {
-
-        $tokens = $this->tokenize();
-        $len = count($tokens);
-        $set = new PointSet();
-        if ($len > 0 && $tokens[0]["type"] == SetExpression::MINUS) {
-            $set = $set->rectangle($width, $height);
-        }
-        $op = PointSet::UNION;
-        for ($i = 0; $i < count($tokens); $i++) {
-            $tok = $tokens[$i];
-            switch ($tok["type"]) {
-            case SetExpression::PLUS:
-                $op = PointSet::UNION;
-                break;
-            case SetExpression::MINUS:
-                $op = PointSet::DIFFERENCE;
-                break;
-            case SetExpression::LINE:
-                $this->warning("Unexpected symbol: --");
-                break;
-            case SetExpression::CELL:
-                $points = array ();
-                $points[] = $tok["value"];
-                while ($i+2 < $len 
-                       && $tokens[$i+1]["type"] == SetExpression::LINE
-                       && $tokens[$i+2]["type"] == SetExpression::CELL) {
-                    $points[] = $tokens[$i+2]["value"];
-                    $i += 2;
-                }
-                $set1 = $set->multiline($points);
-                $set->operation($op, $set1);
-                break;
-            case SetExpression::BRACKET:
-                $nested = $tok["value"];
-                $exp1 = new SetExpression($nested);
-                $set1 = $exp1->parse_set($width, $height);
-                $set->operation($op, $set1);
-                break;
-            case SetExpression::KEYWORD:
-                $keyword = $tok["value"];
-                switch ($keyword) {
-                case "all":
-                    $set1 = $set->rectangle($width, $height);
-                    $set->operation($op, $set1);
-                    break;
-                case "none":
-                    $set1 = new PointSet();
-                    $set->operation($op, $set1);
-                    break;
-                case "line":
-                    if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
-                        $this->warning("keyword 'line' needs an argument");
-                        break;
-                    }
-                    $args = $tokens[$i+1]["value"];
-                    $exp1 = new SetExpression($args);
-                    $cells = $exp1->parse_celllist();
-                    $this->add_warnings($exp1->warnings);
-                    $set1 = $set->multiline($cells);
-                    $set->operation($op, $set1);                    
-                    $i++;
-                    break;
-                case "fill":
-                    if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
-                        $this->warning("keyword 'fill' needs an argument");
-                        break;
-                    }
-                    $args = $tokens[$i+1]["value"];
-                    $exp1 = new SetExpression($args);
-                    $cells = $exp1->parse_celllist();
-                    $this->add_warnings($exp1->warnings);
-                    $set1 = $set->fill($cells);
-                    $set->operation($op, $set1);                    
-                    $i++;
-                    break;
-                default:
-                    $this->warning("Unknown keyword: $keyword");
-                    break;
-                }
-                break;
-            case SetExpression::ERROR:
-                $this->warning($tok["value"]);
-                continue;
-                break;
-            }
-        }
-        return $set;
-    }
-
-    // Parse a list of cells and return an array
-    public function parse_celllist() {
-        $tokens = $this->tokenize();
-        $len = count($tokens);
-        $cells = array ();
-        for ($i = 0; $i < count($tokens); $i++) {
-            $tok = $tokens[$i];
-            switch ($tok["type"]) {
-            case SetExpression::CELL:
-                $cells[] = $tok["value"];
-                break;
-            case SetExpression::ERROR:
-                $this->warning($tok["value"]);
-                break;
-            case SetExpression::BRACKET:
-                $this->warning("Unexpected: '(', expecting cell name");
-                break;
-            default:
-                $this->warning("Unexpected: '" . $tok["text"] . "', expecting cell name");
-                break;
-            }
-        }
-        return $cells;
-    }
-
 }
 
