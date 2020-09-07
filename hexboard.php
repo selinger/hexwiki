@@ -581,7 +581,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $rows = 0;
     $cols = 0;
     $holdings = new PointMap(Board::BLANK);
-    $move_numbers = array();
+    $move_numbers = new PointMap("");
     $coords = array();
 
     $current_move = 1;
@@ -611,7 +611,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 }
                 $p = Point::fromCellName($cell_name);
                 $holdings->insert($p, Board::RED);
-                $move_numbers[$cell_name] = $move_number;
+                $move_numbers->insert($p, $move_number);
             }
         } else if ($first == "C"){
             $cols = intval($rest);
@@ -624,7 +624,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
             $p = Point::fromCellName($cell_name);
             $holdings->insert($p, Board::RED);
-            $move_numbers[$cell_name] = $move_number;
+            $move_numbers->insert($p, $move_number);
         } else if ($first == "H" || $first == "B"){
             $move_number = hexboard_old_extract_move_number($rest);
             $cell_name = hexboard_old_extract_cell_name($rest);
@@ -634,17 +634,17 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
             $p = Point::fromCellName($cell_name);
             $holdings->insert($p, Board::BLUE);
-            $move_numbers[$cell_name] = $move_number;
+            $move_numbers->insert($p, $move_number);
         } else if ($first == "S" || $first == "*"){
             $cell_name = $rest;
             $p = Point::fromCellName($cell_name);
             $holdings->delete($p);
-            $move_numbers[$cell_name] = "star";
+            $move_numbers->insert($p, "star");
         } else if ($first == "P" || $first == "+"){
             $cell_name = $rest;
             $p = Point::fromCellName($cell_name);
             $holdings->delete($p);
-            $move_numbers[$cell_name] = "plus";
+            $move_numbers->insert($p, "plus");
         } else if ($part == "MH" || $part == "MB"){
             $current_player = 2;
         } else if ($first == "M"){
@@ -653,10 +653,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $current_move = $move;
             }
             $cell_name = hexboard_old_extract_cell_name($rest);
-
-            $move_numbers[$cell_name] = $current_move;
-
             $p = Point::fromCellName($cell_name);
+
+            $move_numbers->insert($p, $current_move);
             $holdings->insert($p, $current_player);
 
             $current_move++;
@@ -681,7 +680,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             $cell_name = $part;
             $p = Point::fromCellName($cell_name);
             $holdings->insert($p, $current_player);
-            $move_numbers[$cell_name] = ($numbered ? $current_move : "");
+            $move_numbers->insert($p, $numbered ? $current_move : "");
             if ($numbered){
                 $current_move++;
             }
@@ -702,7 +701,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $cell_name = hexboard_column_name($i) . ($row);
                 $p = Point::fromCellName($cell_name);
                 $holdings->insert($p, hexboard_holding_row_element($contents[$i]));
-                $move_numbers[$cell_name] = hexboard_movenumber_row_element($contents[$i]);
+                $move_numbers->insert($p, hexboard_movenumber_row_element($contents[$i]));
             }
         } else if ($part == "Q1" || $part == "labels"){
             $coords = array ("left" => Board::PARTIAL, "top" => Board::PARTIAL);
@@ -895,7 +894,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $contents = $args["contents"];
     $contents_parts = explode(" ", $contents);
     $holdings = new PointMap(Board::BLANK);
-    $move_numbers = array();
+    $move_numbers = new PointMap("");
     $value = 0;
 
     foreach ($contents_parts as $s){
@@ -911,7 +910,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             $move_number = hexboard_extract_move_number($s);
             $p = Point::fromCellName($cell);
             $holdings->insert($p, $value);
-            $move_numbers[$cell] = $move_number;
+            $move_numbers->insert($p, $move_number);
         }
     }
 
@@ -1370,10 +1369,9 @@ function hexboard_make_board($board)
     $output[] = $svg->header();
     for ($row = 0; $row < $rows; $row++) {
         for ($col = 0; $col < $cols; $col++) {
-            $cell_name = hexboard_make_cell_name($row,$col);
             $p = new Point($col, $row);
-            $move_number = $move_numbers[$cell_name];
-            if (!$visible->member(new Point($col, $row))) {
+            $move_number = $move_numbers->lookup($p);
+            if (!$visible->member($p)) {
                 continue;
             } else if ($holdings->lookup($p) == Board::RED) {
                 $output[] = $svg->draw_circle($row,
