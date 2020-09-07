@@ -800,9 +800,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             if ($alternate) {
                 $current_player = 3 - $current_player;
             }
-        } else if (is_numeric($first)) {
-            $rowname = hexboard_old_extract_move_number($part);
-            $contents = G::substr($part, strlen($row) + 1);
+        } else if (preg_match('/^([0-9]+):(.*)/', $part, $matches)) {
+            $rowname = $matches[1];
+            $contents = $matches[2] ? $matches[2] : "";
             $row = hex_row_from_string($rowname);
             
             $len = strlen($contents);
@@ -817,6 +817,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
         } else if ($part == "Q1" || $part == "labels") {
             $coords = array (Board::LEFT => Board::PARTIAL, Board::TOP => Board::PARTIAL);
+        } else {
+            Log::warning("Unrecognized token: {$part}");
         }
     }
 
