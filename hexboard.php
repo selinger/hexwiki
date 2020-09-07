@@ -291,18 +291,6 @@ class PointSet extends PointMap {
         $this->insert($p, 1);
     }
 
-    private function add_point($x, $y) {
-        $this->add(new Point($x, $y));
-    }
-    
-    private function remove_point($x, $y) {
-        $this->delete(new Point($x, $y));
-    }
-
-    private function is_member($x, $y) {
-        return $this->member(new Point($x, $y));
-    }
-
     public function members() {
         return $this->keys();
     }
@@ -315,24 +303,12 @@ class PointSet extends PointMap {
         return "{" . implode(", ", $text) . "}";
     }
 
-    // Construct a new empty set.
-    public function emptyset() {
-        return new PointSet();
-    }
-
-    // Construct a new singleton set.
-    public function singleton($x, $y) {
-        $set = new PointSet();
-        $set->add_point($x, $y);
-        return $set;
-    }
-
     // Construct the rectangle [0..w) x [0..h).
     public function rectangle($w, $h) {
         $set = new PointSet();
         for ($y = 0; $y < $h; $y++) {
             for ($x = 0; $x < $w; $x++) {
-                $set->add_point($x, $y);
+                $set->add(new Point($x, $y));
             }
         }
         return $set;
@@ -383,51 +359,49 @@ class PointSet extends PointMap {
         }
     }
 
-    // Construct the straight line segment connecting two points. We
-    // use integer arithmetic to ensure that only points that lie
-    // exactly on the line segment are included (not nearby points).
-    public function line($x0, $y0, $x1, $y1) {
-        $set = new PointSet();
-        $set->add_line($x0, $y0, $x1, $y1);
-        return $set;
-    }
-
-    // Similar to line(), but add line to the current set rather than
-    // constructing a new one.
-    public function add_line($x0, $y0, $x1, $y1) {
-        if ($x0 < $x1) {
-            $this->line_auxx($x0, $y0, $x1, $y1);
-        } else if ($x1 < $x0) {
-            $this->line_auxx($x1, $y1, $x0, $y0);
-        } else if ($y0 < $y1) {
-            $this->line_auxy($x0, $y0, $x1, $y1);
-        } else if ($y1 < $y0) {
-            $this->line_auxy($x1, $y1, $x0, $y0);
+    // Add a line from $p0 to $p1 to the current set.
+    public function add_line($p0, $p1) {
+        if ($p0->x < $p1->x) {
+            $this->line_auxx($p0, $p1);
+        } else if ($p1->x < $p0->x) {
+            $this->line_auxx($p1, $p0);
+        } else if ($p0->y < $p1->y) {
+            $this->line_auxy($p0, $p1);
+        } else if ($p1->y < $p0->y) {
+            $this->line_auxy($p1, $p0);
         } else {
-            $this->add_point($x0, $y0);
+            $this->add($p0);
         }
     }
 
-    // Similar to add_line(), but assume $x0 < $x1.
-    private function line_auxx($x0, $y0, $x1, $y1) {
+    // Similar to add_line(), but assume $p0->x < $p1->x.
+    private function line_auxx($p0, $p1) {
+        $x0 = $p0->x;
+        $y0 = $p0->y;
+        $x1 = $p1->x;
+        $y1 = $p1->y;
         $dx = $x1 - $x0;
         $dy = $y1 - $y0;
         for ($x=$x0; $x <= $x1; $x++) {
             if ($dy * ($x - $x0) % $dx == 0) {
                 $y = $y0 + G::intdiv(($x - $x0) * $dy, $dx);
-                $this->add_point($x, $y);
+                $this->add(new Point($x, $y));
             }
         }
     }
 
-    // Similar to add_line(), but assume $y0 < $y1.
-    private function line_auxy($x0, $y0, $x1, $y1) {
+    // Similar to add_line(), but assume $p0->y < $p1->y.
+    private function line_auxy($p0, $p1) {
+        $x0 = $p0->x;
+        $y0 = $p0->y;
+        $x1 = $p1->x;
+        $y1 = $p1->y;
         $dx = $x1 - $x0;
         $dy = $y1 - $y0;
         for ($y=$y0; $y <= $y1; $y++) {
             if ($dx * ($y - $y0) % $dy == 0) {
                 $x = $x0 + G::intdiv(($y - $y0) * $dx, $dy);
-                $this->add_point($x, $y);
+                $this->add(new Point($x, $y));
             }
         }
     }
@@ -438,15 +412,10 @@ class PointSet extends PointMap {
         if ($len == 0) {
             return new PointSet();
         }
-        $x0 = $path[0]->x;
-        $y0 = $path[0]->y;
-        $set = PointSet::singleton($x0, $y0);
+        $set = new PointSet();
+        $set->add($path[0]);
         for ($i = 1; $i < $len; $i++) {
-            $x1 = $path[$i]->x;
-            $y1 = $path[$i]->y;
-            $set->add_line($x0, $y0, $x1, $y1);
-            $x0 = $x1;
-            $y0 = $y1;
+            $set->add_line($path[$i-1], $path[$i]);
         }
         return $set;        
     }
@@ -462,15 +431,10 @@ class PointSet extends PointMap {
         $fill = new PointMap(0);
         $stroke = new PointSet();
         $last = end($path);
-        $x0 = $last->x;
-        $y0 = $last->y;
         foreach ($path as $p) {
-            $x1 = $p->x;
-            $y1 = $p->y;
-            $stroke->add_line($x0, $y0, $x1, $y1);
-            PointSet::add_fill_line($fill, $x0, $y0, $x1, $y1);
-            $x0 = $x1;
-            $y0 = $y1;
+            $stroke->add_line($last, $p);
+            PointSet::add_fill_line($fill, $last, $p);
+            $last = $p;
         }
         $stroke->apply_fill($fill);
         return $stroke;
@@ -481,16 +445,20 @@ class PointSet extends PointMap {
     // this line minus its topmost point. For efficiency, the "fill"
     // data structure stores differences between pixels, rather than
     // pixels themselves.
-    private function add_fill_line($fill, $x0, $y0, $x1, $y1) {
-        if ($y0 <= $y1) {
-            PointSet::add_fill_line_aux($fill, -1, $x0, $y0, $x1, $y1);
+    private function add_fill_line($fill, $p0, $p1) {
+        if ($p0->y <= $p1->y) {
+            PointSet::add_fill_line_aux($fill, -1, $p0, $p1);
         } else {
-            PointSet::add_fill_line_aux($fill, 1, $x1, $y1, $x0, $y0);
+            PointSet::add_fill_line_aux($fill, 1, $p1, $p0);
         }
     }
 
     // Like add_fill_line, but also assume $y0 <= $y1.
-    private function add_fill_line_aux($fill, $w, $x0, $y0, $x1, $y1) {
+    private function add_fill_line_aux($fill, $w, $p0, $p1) {
+        $x0 = $p0->x;
+        $y0 = $p0->y;
+        $x1 = $p1->x;
+        $y1 = $p1->y;
         $dx = $x1 - $x0;
         $dy = $y1 - $y0;
         for ($y=$y0; $y<$y1; $y++) {
@@ -530,9 +498,10 @@ class PointSet extends PointMap {
         for ($y = $ymin; $y <= $ymax; $y++) {
             $winding = 0;
             for ($x = $xmin; $x < $xmax; $x++) {
-                $winding += $fill->lookup(new Point($x, $y));
+                $p = new Point($x, $y);
+                $winding += $fill->lookup($p);
                 if ($winding != 0) {  // non-zero winding number rule
-                    $this->add_point($x, $y);
+                    $this->add($p);
                 }
             }
         }
@@ -1677,7 +1646,7 @@ class SetExpression {
                     $set->operation($op, $set1);
                     break;
                 case "none":
-                    $set1 = $set->emptyset();
+                    $set1 = new PointSet();
                     $set->operation($op, $set1);
                     break;
                 case "line":
