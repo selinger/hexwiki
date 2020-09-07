@@ -817,6 +817,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
         } else if ($part == "Q1" || $part == "labels") {
             $coords = array (Board::LEFT => Board::PARTIAL, Board::TOP => Board::PARTIAL);
+        } else if ($part == "Q0") {  
+            $coords = array();
         } else {
             Log::warning("Unrecognized token: {$part}");
         }
