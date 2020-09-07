@@ -610,8 +610,10 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                     $current_move++;
                 }
                 $p = Point::fromCellName($cell_name);
-                $holdings->insert($p, Board::RED);
-                $move_numbers->insert($p, $move_number);
+                if ($p !== NULL) {
+                    $holdings->insert($p, Board::RED);
+                    $move_numbers->insert($p, $move_number);
+                }
             }
         } else if ($first == "C"){
             $cols = intval($rest);
@@ -623,8 +625,10 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $current_move++;
             }
             $p = Point::fromCellName($cell_name);
-            $holdings->insert($p, Board::RED);
-            $move_numbers->insert($p, $move_number);
+            if ($p !== NULL) {
+                $holdings->insert($p, Board::RED);
+                $move_numbers->insert($p, $move_number);
+            }
         } else if ($first == "H" || $first == "B"){
             $move_number = hexboard_old_extract_move_number($rest);
             $cell_name = hexboard_old_extract_cell_name($rest);
@@ -633,18 +637,24 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $current_move++;
             }
             $p = Point::fromCellName($cell_name);
-            $holdings->insert($p, Board::BLUE);
-            $move_numbers->insert($p, $move_number);
+            if ($p !== NULL) {
+                $holdings->insert($p, Board::BLUE);
+                $move_numbers->insert($p, $move_number);
+            }
         } else if ($first == "S" || $first == "*"){
             $cell_name = $rest;
             $p = Point::fromCellName($cell_name);
-            $holdings->delete($p);
-            $move_numbers->insert($p, "star");
+            if ($p !== NULL) {
+                $holdings->delete($p);
+                $move_numbers->insert($p, "star");
+            }
         } else if ($first == "P" || $first == "+"){
             $cell_name = $rest;
             $p = Point::fromCellName($cell_name);
-            $holdings->delete($p);
-            $move_numbers->insert($p, "plus");
+            if ($p !== NULL) {
+                $holdings->delete($p);
+                $move_numbers->insert($p, "plus");
+            }
         } else if ($part == "MH" || $part == "MB"){
             $current_player = 2;
         } else if ($first == "M"){
@@ -654,10 +664,10 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
             $cell_name = hexboard_old_extract_cell_name($rest);
             $p = Point::fromCellName($cell_name);
-
-            $move_numbers->insert($p, $current_move);
-            $holdings->insert($p, $current_player);
-
+            if ($p !== NULL) {
+                $move_numbers->insert($p, $current_move);
+                $holdings->insert($p, $current_player);
+            }
             $current_move++;
             $current_player = Board::otherPlayer($current_player);
         } else if ($part == "numbered"){
@@ -679,8 +689,10 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
         } else if (ctype_lower($first) && strlen($part) <= 3){
             $cell_name = $part;
             $p = Point::fromCellName($cell_name);
-            $holdings->insert($p, $current_player);
-            $move_numbers->insert($p, $numbered ? $current_move : "");
+            if ($p !== NULL) {
+                $holdings->insert($p, $current_player);
+                $move_numbers->insert($p, $numbered ? $current_move : "");
+            }
             if ($numbered){
                 $current_move++;
             }
@@ -688,9 +700,9 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
                 $current_player = 3 - $current_player;
             }
         } else if (is_numeric($first)){
-            $row = hexboard_old_extract_move_number($part);
+            $rowname = hexboard_old_extract_move_number($part);
             $contents = G::substr($part, strlen($row) + 1);
-            $row = intval($row);
+            $row = hex_row_from_string($rowname);
             
             $len = strlen($contents);
             if ($len > 26){
@@ -698,8 +710,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
 
             for ($i = 0; $i < $len; $i++){
-                $cell_name = hexboard_column_name($i) . ($row);
-                $p = Point::fromCellName($cell_name);
+                $p = new Point($i, $row);
                 $holdings->insert($p, hexboard_holding_row_element($contents[$i]));
                 $move_numbers->insert($p, hexboard_movenumber_row_element($contents[$i]));
             }
@@ -909,8 +920,12 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
             $cell = hexboard_extract_cell($s);
             $move_number = hexboard_extract_move_number($s);
             $p = Point::fromCellName($cell);
-            $holdings->insert($p, $value);
-            $move_numbers->insert($p, $move_number);
+            if ($p === NULL) {
+                // warning("Invalid cell name: {$cell}");
+            } else {
+                $holdings->insert($p, $value);
+                $move_numbers->insert($p, $move_number);
+            }
         }
     }
 
@@ -1625,11 +1640,6 @@ class SetExpression {
             return ["type" => SetExpression::ERROR,
                     "value" => "Illegal character: '$c'"];
         }
-    }
-
-    // Unread the most recent token.
-    public function unread_token() {
-        $this->text = $this->previous_text;
     }
 
     // Return a list of tokens.
