@@ -754,6 +754,8 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
             }
         } else if ($part == "MH" || $part == "MB") {
             $current_player = 2;
+        } else if ($part == "MV" || $part == "MR") {
+            $current_player = 1;
         } else if ($first == "M") {
             $move = hexboard_old_extract_move_number($rest);
             if ($move) {
