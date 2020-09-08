@@ -1,5 +1,8 @@
 <?php
 
+// Copyright (c) 2015 Thomas Plick, 2017 Tom Ace, 2020 Peter Selinger.
+// License: GNU General Public License v3, see LICENSE for details.
+
 $wgHooks['ParserFirstCallInit'][] = 'hexboardInit';
 
 // Hook our callback function into the parser
