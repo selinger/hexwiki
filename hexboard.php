@@ -640,7 +640,7 @@ class Board
     public $shading;  // a PointMap assigning a shade to cells.
 
     // CSS properties:
-    public $float;  // CSS float? "left", "right", or ""
+    public $float;  // CSS float. "left", "right", "inline", or ""
 
     // Some accessor functions
     public function coords($key) {
@@ -1080,6 +1080,8 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         $float = "left";
     } else if ($float_arg == "right") {
         $float = "right";
+    } else if ($float_arg == "inline") {
+        $float = "inline";
     } else {
         $float = "";
     }
@@ -1954,10 +1956,17 @@ class T_SVG {
         
         $svg = new T_SVG($board, "38px");
         
-        if ($float == "left" || $float == "right") {
+        switch ($float) {
+        case "left":
+        case "right":
             $output[] = '<div class="t' . $float . '">';
-        } else {
+            break;
+        case "inline":
+            $output[] = '<div style="display: inline-block; vertical-align: middle">';
+            break;
+        default:
             $output[] = "<div>";
+            break;
         }
         
         $output[] = $svg->header();
