@@ -1637,7 +1637,8 @@ class T_SVG {
     {
         $text = array();
         $text[] = "<filter id=\"shadow\" width=\"200%\" height=\"200%\">";
-        $text[] = "<feDropShadow dx=\"10\" dy=\"20\" stdDeviation=\"10\" flood-color=\"gray\" flood-opacity=\"0.5\"/>";
+        $text[] = "<feGaussianBlur stdDeviation=\"10\" in=\"SourceAlpha\"/>";
+        $text[] = "<feComponentTransfer><feFuncA type=\"linear\" slope=\"0.5\"/></feComponentTransfer>";
         $text[] = "</filter>";
         return implode("", $text);
     }
@@ -1721,6 +1722,26 @@ class T_SVG {
         return "<path fill=\"lightgray\" stroke=\"none\" d=\"M0,0v{$this->view_hgt}h{$this->view_wid}v-{$this->view_hgt}z\"/>";
     }
 
+    private function shadow()  
+    {
+        $text = array();
+        $path = array();
+        for ($row = 0; $row < $this->hgt; $row++) {
+            for ($col = 0; $col < $this->wid; $col++) {
+                if (!$this->visible->member(new Point($col, $row))) {
+                    continue;
+                }
+                $this->ij_to_xy($row, $col);
+                $xx = $this->x - 71 + 10;
+                $yy = $this->y - 41 + 20;
+                $path[] = "M{$xx},{$yy}v82l71,41l71,-41v-82l-71-41z";
+            }
+        }
+        $p = implode("", $path);
+        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" filter=\"url(#shadow)\" d=\"{$p}\"/>";
+        return implode("", $text);
+    }
+
     private function rows()  
     {
         $text = array();
@@ -1737,7 +1758,7 @@ class T_SVG {
             }
         }
         $p = implode("", $path);
-        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" filter=\"url(#shadow)\" d=\"{$p}\"/>";
+        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"{$p}\"/>";
         return implode("", $text);
     }
 
@@ -1894,6 +1915,7 @@ class T_SVG {
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors bounding box for testing
         $text[] = "<g>";
+        $text[] = $this->shadow();
         $text[] = $this->draw_edges();
         $text[] = $this->rows();
         $text[] = "</g>";
