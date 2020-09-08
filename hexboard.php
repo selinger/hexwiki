@@ -634,9 +634,9 @@ class Board
     public $holdings; // a PointMap assigning EMPTY, RED, or BLUE to cells.
     public $labels;   // a PointMap assigning labels to cells. Each
                       // label is either a number, a single letter, or
-                      // one of the special values "star", "plus", or
-                      // "arrow0" .. "arrow11". The values 0 and ""
-                      // both represent no label.
+                      // one of the special values "star", "plus",
+                      // "minus", or "arrow0" .. "arrow11". The values
+                      // 0 and "" both represent no label.
     public $shading;  // a PointMap assigning a shade to cells.
 
     // CSS properties:
@@ -1153,6 +1153,7 @@ function hexboard_extract_label($s)
     $assoc = array (
         "*" => "star",
         "+" => "plus",
+        "-" => "minus",
         "↑" => "arrow0",
         "↗" => "arrow2",
         "→" => "arrow3",
@@ -1791,6 +1792,8 @@ class T_SVG {
             return $this->draw_star($row, $col, $style);
         } else if ($label === "plus") {
             return $this->draw_plus($row, $col, $style);
+        } else if ($label === "minus") {
+            return $this->draw_minus($row, $col, $style);
         } else if (G::substr($label, 0, 5) === "arrow") {
             $dir = intval(G::substr($label, 5));
             return $this->draw_arrow($row, $col, $dir, $style);
@@ -1817,6 +1820,15 @@ class T_SVG {
         $color = $style == T_SVG::STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
         $width = $style == T_SVG::STYLE_CIRCLABEL ? 9 : 8;
         return "<path stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$this->y}L{$x2},{$this->y}M{$this->x},{$y1}L{$this->x},{$y2}\"/>";
+    }
+    
+    public function draw_minus($row, $col, $style)
+    {
+        $this->ij_to_xy($row, $col);
+        $x1 = $this->x - 25;  $x2 = $this->x + 25;
+        $color = $style == T_SVG::STYLE_CIRCLABEL ? $this->CIRC_LABEL_COLOR : $this->LETTER_LABEL_COLOR;
+        $width = $style == T_SVG::STYLE_CIRCLABEL ? 9 : 8;
+        return "<path stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$this->y}L{$x2},{$this->y}\"/>";
     }
     
     public function draw_arrow($row, $col, $dir, $style)
