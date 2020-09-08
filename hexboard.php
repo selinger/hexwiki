@@ -1189,6 +1189,7 @@ function hexboard_extract_shade($s)
         return Board::SHADE_NONE;
         break;
     case "gray":
+    case "grey":
         return Board::SHADE_GRAY;
         break;
     case "red":
