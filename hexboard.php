@@ -111,6 +111,22 @@ class Log
 }
 
 // ----------------------------------------------------------------------
+// * Diagram counter
+
+// It is useful to give each diagram on the page a unique id.  We
+// implement this with a global counter, using the fact that the PHP
+// file is loaded once per page, not once per diagram.
+
+$global_counter = 0;
+
+// Return a different integer on each call.
+function global_counter() {
+    global $global_counter;
+    return $global_counter++;
+}
+
+
+// ----------------------------------------------------------------------
 // * Data structures
 
 // The code is organized into a frontend (which parses the <hex> and
@@ -1722,29 +1738,8 @@ class T_SVG {
         return "<path fill=\"lightgray\" stroke=\"none\" d=\"M0,0v{$this->view_hgt}h{$this->view_wid}v-{$this->view_hgt}z\"/>";
     }
 
-    private function shadow()  
+    private function hexes_def($id)
     {
-        $text = array();
-        $path = array();
-        for ($row = 0; $row < $this->hgt; $row++) {
-            for ($col = 0; $col < $this->wid; $col++) {
-                if (!$this->visible->member(new Point($col, $row))) {
-                    continue;
-                }
-                $this->ij_to_xy($row, $col);
-                $xx = $this->x - 71 + 10;
-                $yy = $this->y - 41 + 20;
-                $path[] = "M{$xx},{$yy}v82l71,41l71,-41v-82l-71-41z";
-            }
-        }
-        $p = implode("", $path);
-        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" filter=\"url(#shadow)\" d=\"{$p}\"/>";
-        return implode("", $text);
-    }
-
-    private function rows()  
-    {
-        $text = array();
         $path = array();
         for ($row = 0; $row < $this->hgt; $row++) {
             for ($col = 0; $col < $this->wid; $col++) {
@@ -1758,8 +1753,17 @@ class T_SVG {
             }
         }
         $p = implode("", $path);
-        $text[] = "<path class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"{$p}\"/>";
-        return implode("", $text);
+        return "<path id=\"hexes{$id}\" class=\"bodypath\" style=\"fill:$this->FILL_COLOR;\" d=\"{$p}\"/>";
+    }
+
+    private function shadow($id)
+    {
+        return "<use xlink:href=\"#hexes{$id}\" transform=\"translate(10,20)\" filter=\"url(#shadow)\"/>";
+    }
+
+    private function rows($id)
+    {
+        return "<use xlink:href=\"#hexes{$id}\"/>";
     }
 
     public function draw_circle($row, $col, $player) 
@@ -1906,18 +1910,25 @@ class T_SVG {
     
     public function header()
     {
+        $id = global_counter();
+
         $text = array();
         $text[] = "<svg width=\"$this->svg_wid$this->svg_unit_name\" height=\"$this->svg_hgt$this->svg_unit_name\" viewBox=\"0 0 $this->view_wid $this->view_hgt\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\">";
         $text[] = "<defs>";
-        $text[] = $this->style();
-        $text[] = $this->shadow_def();
-        $text[] = $this->edge_defs();
+        if ($id == 0) {
+            // These definitions are only needed once per page, not
+            // once per diagram.
+            $text[] = $this->style();
+            $text[] = $this->edge_defs();
+            $text[] = $this->shadow_def();
+        }
+        $text[] = $this->hexes_def($id);
         $text[] = "</defs>";
         // $text[] = $this->fill_bbox();  // colors bounding box for testing
         $text[] = "<g>";
-        $text[] = $this->shadow();
+        $text[] = $this->shadow($id);
         $text[] = $this->draw_edges();
-        $text[] = $this->rows();
+        $text[] = $this->rows($id);
         $text[] = "</g>";
         $text[] = $this->draw_coord_labels();
         return implode("", $text);
