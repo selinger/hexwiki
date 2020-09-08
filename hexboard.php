@@ -889,7 +889,7 @@ function hexboard_old_extract_move_number($s)
         $i++;
     }
 
-    return G::substr($s, 0, $i);
+    return intval(G::substr($s, 0, $i));
 }
 
 function hexboard_old_extract_cell_name($s)
@@ -950,17 +950,31 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $edges_parts = explode(" ", $edges_arg);
     $edges = array ();
     foreach ($edges_parts as $s) {
-        if ($s == "") {
-            continue;
-        } else if ($s == "hide") {
+        switch ($s) {
+        case "":
+            break;
+        case "hide":
+        case "none":
             $edges = array ();
-        } else if ($s == "all") {
-            $edges[Board::LEFT] = true;
-            $edges[Board::RIGHT] = true;
-            $edges[Board::TOP] = true;
-            $edges[Board::BOTTOM] = true;
-        } else {
+            break;
+        case "all":
+        case "show":
+            $edges = array (
+                Board::LEFT => true,
+                Board::RIGHT => true,
+                Board::TOP => true,
+                Board::BOTTOM => true,
+            );
+            break;
+        case "left":
+        case "right":
+        case "top":
+        case "bottom":
             $edges[$s] = true;
+            break;
+        default:
+            Log::warning("Unknown keyword in coords: {$s}");
+            break;
         }
     }
 
@@ -973,21 +987,38 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $coords = array ();
     $coords_val = Board::PARTIAL;
     foreach ($coords_parts as $s) {
-        if ($s == "") {
-            continue;
-        } else if ($s == "hide") {
+        switch ($s) {
+        case "":
+            break;
+        case "hide":
+        case "none":
             $coords = array ();
-        } else if ($s == "partial") {
+            break;
+        case "show":
+            $coords[Board::LEFT] = $coords_val;
+            $coords[Board::TOP] = $coords_val;
+            break;
+        case "partial":
             $coords_val = Board::PARTIAL;
-        } else if ($s == "full") {
+            break;
+        case "full":
             $coords_val = Board::FULL;
-        } else if ($s == "all") {
+            break;
+        case "all":
             $coords[Board::LEFT] = $coords_val;
             $coords[Board::RIGHT] = $coords_val;
             $coords[Board::TOP] = $coords_val;
             $coords[Board::BOTTOM] = $coords_val;
-        } else {
+            break;
+        case "left":
+        case "right":
+        case "top":
+        case "bottom":
             $coords[$s] = $coords_val;
+            break;
+        default:
+            Log::warning("Unknown keyword in coords: {$s}");
+            break;
         }
     }        
 
@@ -1726,7 +1757,7 @@ class T_SVG {
 
     public function draw_label($row, $col, $label, $style)
     {
-        if ($label === "" || $label === 0) {
+        if ($label === "" || $label === 0 || $label === "0") {
             return;
         } else if ($label === "star") {
             return $this->draw_star($row, $col, $style);
