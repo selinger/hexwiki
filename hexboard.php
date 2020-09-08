@@ -617,12 +617,10 @@ class Board
     // Board contents:
     public $holdings; // a PointMap assigning EMPTY, RED, or BLUE to cells.
     public $labels;   // a PointMap assigning labels to cells. Each
-                      // label is either a number, a single letter,
-                      // or one of the special values "star", "plus",
-                      // or "arrow0" .. "arrow11". The value "shade"
-                      // is currently supported for backward
-                      // compatibility but will be removed. The values
-                      // 0 and "" both represent no label.
+                      // label is either a number, a single letter, or
+                      // one of the special values "star", "plus", or
+                      // "arrow0" .. "arrow11". The values 0 and ""
+                      // both represent no label.
     public $shading;  // a PointMap assigning a shade to cells.
 
     // CSS properties:
@@ -1106,7 +1104,6 @@ function hexboard_extract_label($s)
     $assoc = array (
         "*" => "star",
         "+" => "plus",
-        "#" => "shade",
         "↑" => "arrow0",
         "↗" => "arrow2",
         "→" => "arrow3",
@@ -1735,9 +1732,6 @@ class T_SVG {
             return $this->draw_star($row, $col, $style);
         } else if ($label === "plus") {
             return $this->draw_plus($row, $col, $style);
-        } else if ($label === "shade") {
-            Log::warning("Legacy behavior: # for shade");  // deprecated
-            return $this->draw_shade($row, $col, Board::SHADE_GRAY);
         } else if (G::substr($label, 0, 5) === "arrow") {
             $dir = intval(G::substr($label, 5));
             return $this->draw_arrow($row, $col, $dir, $style);
@@ -1918,11 +1912,6 @@ class T_SVG {
                     $output[] = $svg->draw_circle($row, $col, $piece);
                     $output[] = $svg->draw_label($row, $col, $label, T_SVG::STYLE_CIRCLABEL);
                 } else {
-                    if ($label === 0) {
-                        // deprecated
-                        Log::warning("Legacy behavior: 0 defaulting to star");
-                        $label = "star";
-                    }                    
                     $output[] = $svg->draw_label($row, $col, $label, T_SVG::STYLE_LETTERLABEL);
                 }
             }
