@@ -1215,7 +1215,7 @@ function hexboard_extract_shade($s)
 // separated (or a combination thereof).
 //
 // <atomic> ::= <cell>[--<cell>]* 
-//            | fill(<cells>) 
+//            | area(<cells>) 
 //            | line(<cells>)
 //            | (<set>)
 //            | all
@@ -1229,15 +1229,15 @@ function hexboard_extract_shade($s)
 // a1--a5                - the line from a1 to a5, i.e., {a1, a2, a3, a4, a5}
 // a1--a3--c3            - polyline {a1, a2, a3, b3, c3}
 // line(a1, a5)          - synonym of a1--a5
-// fill(a1, a3, a4, d1)  - the polygon with corners a1, a3, a4, d1.
+// area(a1, a3, a4, d1)  - the polygon with corners a1, a3, a4, d1.
 // set1 - set2           - the difference between two sets
 // set1 + set2           - the union of two sets
 // -set                  - the complement of a set - synonym of all - set.
 // 
 // These can be used in various attributes, such as:
 // 
-// visible="fill(a1,a3,a4,d1) - b2"
-// contents="R 1:fill(a1,a3,a4,d1) 2:line(b5,c3) E *:e4--e7"
+// visible="area(a1,a3,a4,d1) - b2"
+// contents="R 1:area(a1,a3,a4,d1) 2:line(b5,c3) E *:e4--e7"
 // 
 // Any set expression that contains spaces must be enclosed in
 // parentheses if it appears as part of a list of things that are
@@ -1263,7 +1263,7 @@ class SetExpression {
     // Lexing
 
     // A token is either a cell name, a bracketed expression, "+",
-    // "-", "--", or one of the keywords "line", "fill", "all",
+    // "-", "--", or one of the keywords "line", "area", "all",
     // "none".  Whitespace and commas between tokens are ignored.
 
     // Token types
@@ -1272,7 +1272,7 @@ class SetExpression {
     const PLUS = 2;      // "+"
     const MINUS = 3;     // "-"
     const LINE = 4;      // "--"
-    const KEYWORD = 5;   // a keyword, such as "fill"
+    const KEYWORD = 5;   // a keyword, such as "area"
     const ERROR = 6;     // unrecognized token
     const EOF = 7;       // end of string
 
@@ -1430,9 +1430,9 @@ class SetExpression {
                     $set->operation($op, $set1);                    
                     $i++;
                     break;
-                case "fill":
+                case "area":
                     if ($i+1 >= $len || $tokens[$i+1]["type"] != SetExpression::BRACKET) {
-                        Log::warning("keyword 'fill' needs an argument");
+                        Log::warning("keyword 'area' needs an argument");
                         break;
                     }
                     $args = $tokens[$i+1]["value"];
