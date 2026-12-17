@@ -12,6 +12,30 @@ function hexboardInit( Parser $parser ) {
     return true;
 }
 
+// Register the JavaScript and CSS that make the boards playable. They
+// are loaded (via ResourceLoader) on every page that contains a board.
+// Note: ResourceLoader in MediaWiki 1.23 only understands ES5, so
+// hexboard.js must not use any newer JavaScript syntax.
+$wgResourceModules['ext.hexboard'] = array(
+    'scripts' => array( 'hexboard.js' ),
+    'styles' => array( 'hexboard.css' ),
+    'localBasePath' => __DIR__,
+    'remoteBasePath' => hexboard_remote_base_path(),
+);
+
+// Calculate the URL of the directory containing this file. This is
+// only used by ResourceLoader in debug mode.
+function hexboard_remote_base_path() {
+    global $IP, $wgScriptPath;
+    $ip = isset($IP) ? realpath($IP) : false;
+    $dir = realpath(__DIR__);
+    if ($ip !== false && $dir !== false && strpos($dir, $ip) === 0) {
+        $rel = str_replace(DIRECTORY_SEPARATOR, "/", substr($dir, strlen($ip)));
+        return $wgScriptPath . $rel;
+    }
+    return $wgScriptPath . "/extensions";
+}
+
 // ----------------------------------------------------------------------
 // * General purpose
 
@@ -645,6 +669,10 @@ class Board
     // CSS properties:
     public $float;  // CSS float. "left", "right", "inline", or ""
 
+    // Interactivity:
+    public $play = true;    // can the user place stones on the board?
+    public $tomove = NULL;  // RED, BLUE, or NULL (= determine automatically)
+
     // Some accessor functions
     public function coords($key) {
         return G::lookup($this->coords, $key, Board::NONE);
@@ -666,6 +694,38 @@ class Board
             return $player;
             break;
         }
+    }
+
+    // Determine whose turn it is (RED or BLUE). This is only a
+    // default; the user can change it with the "color" button.
+    public function toMove() {
+        // An explicit "tomove" attribute takes precedence.
+        if ($this->tomove !== NULL) {
+            return $this->tomove;
+        }
+        // If only one player's edges are shown, we assume the
+        // diagram is about that player's connection (e.g., an edge
+        // template), so the other player moves (e.g., intrudes).
+        $red_edges = $this->edges(Board::TOP) || $this->edges(Board::BOTTOM);
+        $blue_edges = $this->edges(Board::LEFT) || $this->edges(Board::RIGHT);
+        if ($red_edges && !$blue_edges) {
+            return Board::BLUE;
+        }
+        if ($blue_edges && !$red_edges) {
+            return Board::RED;
+        }
+        // Otherwise, count stones. Red moves first.
+        $red = 0;
+        $blue = 0;
+        foreach ($this->visible->members() as $p) {
+            $piece = $this->holdings->lookup($p);
+            if ($piece == Board::RED) {
+                $red++;
+            } else if ($piece == Board::BLUE) {
+                $blue++;
+            }
+        }
+        return $red > $blue ? Board::BLUE : Board::RED;
     }
 }
 
@@ -874,6 +934,7 @@ function hexboardOldTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->shading = $shading;
     $board->float = "";
 
+    $parser->getOutput()->addModules('ext.hexboard');
     return T_SVG::hexboard_make_board($board) . Log::get();
 }
 
@@ -1100,6 +1161,36 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->shading = $shading;
     $board->float = $float;
 
+    $play_arg = G::lookup($args, "play", "");
+    switch (trim($play_arg)) {
+    case "":
+    case "on":
+        $board->play = true;
+        break;
+    case "off":
+        $board->play = false;
+        break;
+    default:
+        Log::warning("Unknown value for play: {$play_arg}");
+        break;
+    }
+
+    $tomove_arg = G::lookup($args, "tomove", "");
+    switch (trim($tomove_arg)) {
+    case "":
+        break;
+    case "red":
+        $board->tomove = Board::RED;
+        break;
+    case "blue":
+        $board->tomove = Board::BLUE;
+        break;
+    default:
+        Log::warning("Unknown value for tomove: {$tomove_arg}");
+        break;
+    }
+
+    $parser->getOutput()->addModules('ext.hexboard');
     return T_SVG::hexboard_make_board($board) . Log::get();
 }
 
@@ -1955,6 +2046,51 @@ class T_SVG {
         return implode("", $text);
     }
 
+    // Return the data needed by hexboard.js, as a JSON string. It
+    // contains the geometry (so that the script can locate cells),
+    // the contents of each cell, the labels, and whose turn it is.
+    // The cell contents are encoded as a string of one character per
+    // cell, in row-major order: "." for invisible, "e" for empty, "r"
+    // for red, and "b" for blue. Labels are indexed by the position
+    // of the cell in this string.
+    public function play_data()
+    {
+        $board = $this->board;
+        $cells = "";
+        $labels = array ();
+        for ($row = 0; $row < $this->hgt; $row++) {
+            for ($col = 0; $col < $this->wid; $col++) {
+                $p = new Point($col, $row);
+                if (!$this->visible->member($p)) {
+                    $cells .= ".";
+                    continue;
+                }
+                $piece = $board->holdings->lookup($p);
+                if ($piece == Board::RED) {
+                    $cells .= "r";
+                } else if ($piece == Board::BLUE) {
+                    $cells .= "b";
+                } else {
+                    $cells .= "e";
+                }
+                $label = $board->labels->lookup($p);
+                if (!($label === "" || $label === 0 || $label === "0")) {
+                    $labels[(string)($row * $this->wid + $col)] = (string)$label;
+                }
+            }
+        }
+        $data = array (
+            "rows" => $this->hgt,
+            "cols" => $this->wid,
+            "x0" => $this->xorigin,
+            "y0" => $this->yorigin,
+            "cells" => $cells,
+            "labels" => (object)$labels,
+            "tomove" => $board->toMove() == Board::BLUE ? "b" : "r",
+        );
+        return json_encode($data);
+    }
+
     public function trailer()
     {
         return "</svg>";
@@ -1974,20 +2110,29 @@ class T_SVG {
         
         $svg = new T_SVG($board, "38px");
         
+        // Data needed by hexboard.js to make the board playable.
+        $data = "";
+        if ($board->play) {
+            $data = ' data-hexboard="' . htmlspecialchars($svg->play_data(), ENT_QUOTES) . '"';
+        }
+
         switch ($float) {
         case "left":
         case "right":
-            $output[] = '<div class="t' . $float . '">';
+            $output[] = '<div class="t' . $float . ' hexboard"' . $data . '>';
             break;
         case "inline":
-            $output[] = '<div style="display: inline-block; vertical-align: middle">';
+            $output[] = '<div class="hexboard"' . $data . ' style="display: inline-block; vertical-align: middle">';
             break;
         default:
-            $output[] = "<div>";
+            $output[] = '<div class="hexboard"' . $data . '>';
             break;
         }
         
         $output[] = $svg->header();
+        // Shading is drawn first, so that the stones and labels can
+        // be grouped together; hexboard.js redraws this group when
+        // the board is played.
         for ($row = 0; $row < $rows; $row++) {
             for ($col = 0; $col < $cols; $col++) {
                 $p = new Point($col, $row);
@@ -1997,6 +2142,15 @@ class T_SVG {
                 $shade = $shading->lookup($p);
                 if ($shade !== Board::SHADE_NONE) {
                     $output[] = $svg->draw_shade($row, $col, $shade);
+                }
+            }
+        }
+        $output[] = '<g class="hexboard-pieces">';
+        for ($row = 0; $row < $rows; $row++) {
+            for ($col = 0; $col < $cols; $col++) {
+                $p = new Point($col, $row);
+                if (!$visible->member($p)) {
+                    continue;
                 }
                 $label = $labels->lookup($p);
                 $piece = $holdings->lookup($p);
@@ -2008,6 +2162,7 @@ class T_SVG {
                 }
             }
         }
+        $output[] = '</g>';
         $output[] = $svg->trailer();
         $output[] = "</div>";
         

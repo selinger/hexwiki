@@ -1,0 +1,50 @@
+/* Styles for the toolbar that hexboard.js adds to a board once the
+   user has played in it. */
+
+.hexboard-toolbar {
+    margin: 0 0 0.5em 0;
+    font-size: 12px;
+    line-height: 1;
+}
+
+.hexboard-toolbar button {
+    margin: 0 3px 0 0;
+    padding: 2px 5px;
+    min-height: 20px;
+    font: inherit;
+    color: #222;
+    background: #f8f9fa;
+    border: 1px solid #c8ccd1;
+    border-radius: 3px;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.hexboard-toolbar button:hover {
+    background: #eaecf0;
+}
+
+.hexboard-toolbar button:disabled {
+    color: #aaa;
+    background: #f8f9fa;
+    cursor: default;
+}
+
+.hexboard-toolbar button svg {
+    display: inline-block;
+    vertical-align: middle;
+}
+
+/* Avoid selecting text when clicking quickly on a playable board. */
+.hexboard[data-hexboard] svg {
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+}
+
+@media print {
+    .hexboard-toolbar {
+        display: none;
+    }
+}
