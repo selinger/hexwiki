@@ -112,6 +112,26 @@ var assert = require('assert');
     await div.locator('button.hexboard-last').click();
     assert.deepStrictEqual(await stones(), s3, 'redo all');
 
+    // Keyboard: after clicking on the board, Left/Right undo/redo,
+    // Home/End go to the original diagram/the last move.
+    var bb = await svg.boundingBox();
+    await page.mouse.click(bb.x + 2, bb.y + 2);  // focus without playing
+    assert.deepStrictEqual(await stones(), s3, 'click outside cells');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepStrictEqual(await stones(), s2, 'left arrow');
+    await page.keyboard.press('ArrowRight');
+    assert.deepStrictEqual(await stones(), s3, 'right arrow');
+    await page.keyboard.press('Home');
+    assert.deepStrictEqual(await stones(), s4, 'home');
+    await page.keyboard.press('End');
+    assert.deepStrictEqual(await stones(), s3, 'end');
+    await div.locator('button.hexboard-prev').click();
+    await page.keyboard.press('ArrowRight');
+    assert.deepStrictEqual(await stones(), s3, 'keys work after clicking a button');
+    await page.mouse.click(1, 1);  // focus elsewhere
+    await page.keyboard.press('ArrowLeft');
+    assert.deepStrictEqual(await stones(), s3, 'keys ignored without focus');
+
     // The color button switches whose turn it is.
     var t1 = await toMove();
     await div.locator('button.hexboard-color').click();
