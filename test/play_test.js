@@ -1,0 +1,132 @@
+// Test the interactive behavior of hexboard.js on a page produced by
+// render.php (which must include hexboard.js and hexboard.css).
+//
+// Usage: node play_test.js PAGE.html CASE_ID [SCREENSHOT_DIR]
+
+var playwright = require('playwright');
+var path = require('path');
+var assert = require('assert');
+
+(async function () {
+    var file = process.argv[2];
+    var caseId = process.argv[3];
+    var shotDir = process.argv[4];
+    var browser = await playwright.chromium.launch();
+    var page = await browser.newPage({deviceScaleFactor: 2});
+    await page.goto('file://' + path.resolve(file));
+    var box = page.locator('#' + caseId);
+    var div = box.locator('div.hexboard');
+    var svg = div.locator('svg').first();
+
+    // Return the page coordinates of the center of a cell.
+    async function cellXY(name) {
+        return div.evaluate(function (el, name) {
+            var data = JSON.parse(el.getAttribute('data-hexboard'));
+            var col = name.charCodeAt(0) - 97;
+            var row = parseInt(name.substring(1), 10) - 1;
+            var svg = el.querySelector('svg');
+            var pt = svg.createSVGPoint();
+            pt.x = 71 * (2 * col + row) + data.x0 + 71;
+            pt.y = 123 * row + data.y0 + 82;
+            pt = pt.matrixTransform(svg.getScreenCTM());
+            return {x: pt.x, y: pt.y};
+        }, name);
+    }
+    async function click(name, modifiers) {
+        var p = await cellXY(name);
+        await page.mouse.move(p.x, p.y);
+        if (modifiers) {
+            await page.keyboard.down('Shift');
+        }
+        await page.mouse.click(p.x, p.y);
+        if (modifiers) {
+            await page.keyboard.up('Shift');
+        }
+    }
+    async function stones() {
+        return {
+            red: await div.locator('g.hexboard-pieces circle.vertcirc').count(),
+            blue: await div.locator('g.hexboard-pieces circle.horizcirc').count(),
+            dots: await div.locator('g.hexboard-pieces circle.hexboard-lastmove').count()
+        };
+    }
+    async function toMove() {
+        return div.locator('button.hexboard-color').getAttribute('title');
+    }
+    async function shot(name) {
+        if (shotDir) {
+            await box.screenshot({path: path.join(shotDir, caseId + '-' + name + '.png')});
+        }
+    }
+
+    var cells = process.argv[5] ? process.argv[5].split(',') : ['d3', 'e3', 'c3'];
+    await page.mouse.move(0, 0);
+    var pristine = await svg.screenshot();
+    var s0 = await stones();
+    assert.strictEqual(await div.locator('.hexboard-toolbar').count(), 0, 'no toolbar before play');
+
+    // Hovering shows a ghost stone and changes nothing else.
+    var p = await cellXY(cells[0]);
+    await page.mouse.move(p.x, p.y);
+    assert.strictEqual(await div.locator('g.hexboard-hover').count(), 1, 'hover marker');
+    await shot('hover');
+    await page.mouse.move(0, 0);
+    assert.strictEqual(await div.locator('g.hexboard-hover').count(), 0, 'hover marker removed');
+
+    // First move.
+    var before = await div.evaluate(function (el) {
+        return JSON.parse(el.getAttribute('data-hexboard')).tomove;
+    });
+    await click(cells[0]);
+    var s1 = await stones();
+    assert.strictEqual(await div.locator('.hexboard-toolbar').count(), 1, 'toolbar after play');
+    assert.strictEqual(s1.red + s1.blue, s0.red + s0.blue + 1, 'one stone added');
+    assert.strictEqual(before === 'r' ? s1.red : s1.blue, (before === 'r' ? s0.red : s0.blue) + 1, 'right color');
+    assert.strictEqual(s1.dots, 1, 'last move dot');
+
+    // Clicking an occupied cell does nothing.
+    await click(cells[0]);
+    assert.deepStrictEqual(await stones(), s1, 'occupied cell');
+
+    // Second move is the other color; shift-click gives the same color again.
+    await click(cells[1]);
+    var s2 = await stones();
+    assert.strictEqual(s2.red - s1.red, before === 'r' ? 0 : 1, 'alternating');
+    await click(cells[2], true);
+    var s3 = await stones();
+    assert.strictEqual(s3.red - s2.red, before === 'r' ? 0 : 1, 'shift-click');
+    await page.mouse.move(0, 0);
+    await shot('played');
+
+    // Undo, redo, back to the original, redo all.
+    await div.locator('button.hexboard-prev').click();
+    assert.deepStrictEqual(await stones(), s2, 'undo');
+    await div.locator('button.hexboard-next').click();
+    assert.deepStrictEqual(await stones(), s3, 'redo');
+    await div.locator('button.hexboard-first').click();
+    var s4 = await stones();
+    assert.deepStrictEqual([s4.red, s4.blue, s4.dots], [s0.red, s0.blue, 0], 'first');
+    await page.mouse.move(0, 0);
+    assert.ok((await svg.screenshot()).equals(pristine), 'back to original is pixel-identical');
+    assert.ok(await div.locator('button.hexboard-prev').isDisabled(), 'undo disabled');
+    await div.locator('button.hexboard-last').click();
+    assert.deepStrictEqual(await stones(), s3, 'redo all');
+
+    // The color button switches whose turn it is.
+    var t1 = await toMove();
+    await div.locator('button.hexboard-color').click();
+    assert.notStrictEqual(await toMove(), t1, 'color switch');
+
+    // A new move after undo discards the undone moves.
+    await div.locator('button.hexboard-prev').click();
+    await click(cells[2]);
+    assert.ok(await div.locator('button.hexboard-next').isDisabled(), 'redo discarded');
+    await page.mouse.move(0, 0);
+    await shot('final');
+
+    await browser.close();
+    console.log('play_test: all checks passed for ' + caseId);
+})().catch(function (e) {
+    console.error(e);
+    process.exit(1);
+});

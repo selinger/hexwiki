@@ -1,0 +1,22 @@
+Development tools for hexboard.php and hexboard.js. These are not
+needed on the wiki server.
+
+extract_diagrams.py DIR > diagrams.json
+    Extract all <hexboard> and <hex> tags from a directory of wiki
+    page sources (one file per page).
+
+render.php HEXBOARD_PHP DIAGRAMS_JSON [OPTIONS] > out.html
+    Render diagrams to an HTML page, outside of MediaWiki. Runs under
+    PHP 5.5, e.g.: docker run --rm -v $PWD:/hw php:5.5-cli php ...
+    See the file for options.
+
+compare_all.sh OLD_HEXBOARD_PHP NEW_HEXBOARD_PHP DIAGRAMS_JSON WORKDIR [--redraw]
+    Check that a change to hexboard.php does not change how any
+    diagram looks (pixel by pixel), or, with --redraw, that
+    hexboard.js draws stones and labels exactly as hexboard.php does.
+    Uses compare.js. Requires docker and node with playwright.
+
+play_test.js PAGE.html CASE_ID [SCREENSHOT_DIR] [CELLS]
+    Test playing on one board of a page produced by render.php
+    (with hexboard.js and hexboard.css included via --foot). CELLS
+    is a comma-separated list of 3 empty cells, e.g., a1,a2,a3.
