@@ -35,6 +35,13 @@
     vertical-align: middle;
 }
 
+/* A board gets keyboard focus when clicked. Don't draw a focus
+   outline around it, so that the diagram's appearance does not
+   change. */
+.hexboard[tabindex]:focus {
+    outline: none;
+}
+
 /* Avoid selecting text when clicking quickly on a playable board. */
 .hexboard[data-hexboard] svg {
     -webkit-user-select: none;

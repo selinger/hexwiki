@@ -6,7 +6,9 @@
 // user has placed a stone, a toolbar appears below the board, with
 // buttons for going back to the original diagram, undo, redo, redo
 // all, and changing whose turn it is. Shift-click places a stone of
-// the other color.
+// the other color. When the board has focus (after clicking on it),
+// the arrow keys undo and redo, and Home and End go to the original
+// diagram and to the last move.
 //
 // Note: this file is loaded through ResourceLoader, which in
 // MediaWiki 1.23 only understands ES5. Do not use any newer
@@ -34,19 +36,11 @@
     // Sizes and colors used only here.
     var DOT_RADIUS = 12;          // the last move marker
     var DOT_COLOR = 'white';
-    var GHOST_OPACITY = 0.5;      // the hover ghost stone
-    var HIGHLIGHT_COLOR = 'rgba(0,0,0,0.12)';  // the hover cell highlight
-
-    // The hover style. One of:
-    // 'ghost'  - show a transparent stone on the cell under the mouse.
-    // 'cursor' - show the mouse cursor as a stone, and highlight the cell.
-    // 'cell'   - only highlight the cell.
-    // This can be overridden by setting window.hexboardHover.
-    var DEFAULT_HOVER = 'ghost';
-
-    function hoverStyle() {
-        return window.hexboardHover || DEFAULT_HOVER;
-    }
+    // The hover ghost stone is a transparent stone. A transparent
+    // pure blue looks purple, so the blue ghost uses a lighter blue.
+    var GHOST_OPACITY = 0.5;
+    var GHOST_RED_COLOR = RED_COLOR;
+    var GHOST_BLUE_COLOR = '#0a64ff';
 
     function other(color) {
         return color === RED ? BLUE : RED;
@@ -178,8 +172,16 @@
         });
     }
 
-    function hexPath(x, y) {
-        return 'M' + (x - 71) + ',' + (y - 41) + 'v82l71,41l71,-41v-82l-71,-41z';
+    function drawGhost(x, y, color) {
+        return svgElement('circle', {
+            'cx': x,
+            'cy': y,
+            'r': CIRC_RADIUS,
+            'fill': color === RED ? GHOST_RED_COLOR : GHOST_BLUE_COLOR,
+            'stroke': 'black',
+            'stroke-width': 5,
+            'opacity': GHOST_OPACITY
+        });
     }
 
     // A small icon for the toolbar buttons, as an SVG string.
@@ -199,14 +201,6 @@
         return '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">' +
             '<circle cx="7" cy="7" r="5.5" fill="' + colorName(color) +
             '" stroke="black" stroke-width="1"/></svg>';
-    }
-
-    // A CSS cursor in the shape of a stone.
-    function stoneCursor(color) {
-        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
-            '<circle cx="12" cy="12" r="10" fill="' + colorName(color) +
-            '" stroke="black" stroke-width="1.5"/></svg>';
-        return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 12 12, pointer';
     }
 
     // ----------------------------------------------------------------------
@@ -240,6 +234,10 @@
         this.hoverShift = false;
         this.hoverLayer = null;
         this.toolbar = null;
+        // Make the board focusable (by clicking, but not by Tab, as
+        // there can be hundreds of boards on a page), for keyboard
+        // navigation.
+        div.setAttribute('tabindex', '-1');
     }
 
     // Calculate the viewport coordinates of the center of a cell.
@@ -311,6 +309,9 @@
     Board.prototype.redraw = function () {
         var g = this.pieces;
         var idx, c, p, el, last;
+        // The hover marker may be out of date (e.g., after using the
+        // keyboard); it reappears when the mouse moves.
+        this.clearHover();
         while (g.firstChild) {
             g.removeChild(g.firstChild);
         }
@@ -388,6 +389,7 @@
 
     Board.prototype.switchColor = function () {
         this.toMove = other(this.toMove);
+        this.clearHover();
         this.updateToolbar();
     };
 
@@ -449,22 +451,10 @@
         this.hoverIdx = idx;
         this.hoverShift = shift;
         var color = shift ? other(this.toMove) : this.toMove;
-        var style = hoverStyle();
         var p = this.center(idx);
         var g = svgElement('g', {'class': 'hexboard-hover', 'pointer-events': 'none'});
-        if (style === 'ghost') {
-            var c = drawCircle(p.x, p.y, color);
-            c.setAttribute('opacity', GHOST_OPACITY);
-            g.appendChild(c);
-            this.svg.style.cursor = 'pointer';
-        } else {
-            g.appendChild(svgElement('path', {
-                'd': hexPath(p.x, p.y),
-                'fill': HIGHLIGHT_COLOR,
-                'stroke': 'none'
-            }));
-            this.svg.style.cursor = style === 'cursor' ? stoneCursor(color) : 'pointer';
-        }
+        g.appendChild(drawGhost(p.x, p.y, color));
+        this.svg.style.cursor = 'pointer';
         this.svg.appendChild(g);
         this.hoverLayer = g;
     };
@@ -529,6 +519,7 @@
         if (!board) {
             return;
         }
+        board.div.focus();
         var idx = board.cellAt(event);
         if (!board.playable(idx)) {
             return;
@@ -548,6 +539,32 @@
         }
     }
 
+    var KEYS = {
+        'ArrowLeft': Board.prototype.undo,
+        'Left': Board.prototype.undo,      // older browsers
+        'ArrowRight': Board.prototype.redo,
+        'Right': Board.prototype.redo,
+        'Home': Board.prototype.first,
+        'End': Board.prototype.last
+    };
+
+    // Keyboard navigation, when the board (or one of its toolbar
+    // buttons) has focus.
+    function onKeyDown(event) {
+        var fn = KEYS[event.key];
+        if (!fn || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return;
+        }
+        var el = document.activeElement;
+        var div = el && el.closest ? el.closest('div.hexboard[data-hexboard]') : null;
+        if (!div || !div.hexboard) {
+            return;
+        }
+        event.preventDefault();
+        fn.call(div.hexboard);
+    }
+
+    document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mouseout', onMouseOut);
     document.addEventListener('click', onClick);
