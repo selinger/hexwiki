@@ -1808,10 +1808,13 @@ class T_SVG {
     public function draw_string($row, $col, $label, $style)
     {
         $this->ij_to_xy($row, $col);
+        // Labels of 3 or more characters (e.g., move numbers >= 100)
+        // use a smaller font, so that they fit on a stone.
+        $size = strlen($label) >= 3 ? 50 : 67;
         $xx = $this->x;
-        $yy = $this->y + 22;
+        $yy = $this->y + ($size == 67 ? 22 : 17);
         $class = $style == T_SVG::STYLE_CIRCLABEL ? "circlabel" : "letterlabel";
-        $text = "<text class=\"$class\" font-size=\"67\" x=\"$xx\" y=\"$yy\">$label</text>";
+        $text = "<text class=\"$class\" font-size=\"$size\" x=\"$xx\" y=\"$yy\">$label</text>";
         return $text;
     }
     
