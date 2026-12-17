@@ -697,11 +697,36 @@ class Board
     }
 
     // Determine whose turn it is (RED or BLUE). This is only a
-    // default; the user can change it with the "color" button.
+    // heuristic guess; authors should use the "tomove" attribute if
+    // it matters. The user can also change it with the "color"
+    // button.
     public function toMove() {
         // An explicit "tomove" attribute takes precedence.
         if ($this->tomove !== NULL) {
             return $this->tomove;
+        }
+        // If there are numbered stones, the player who did not play
+        // the highest numbered one moves (e.g., after a numbered
+        // intrusion into a template, it is the defender's turn).
+        $highest = NULL;
+        $player = NULL;
+        foreach ($this->visible->members() as $p) {
+            $piece = $this->holdings->lookup($p);
+            $label = $this->labels->lookup($p);
+            if (($piece != Board::RED && $piece != Board::BLUE)
+                || !preg_match('/^[1-9][0-9]*$/', (string)$label)) {
+                continue;
+            }
+            $n = (int)$label;
+            if ($highest === NULL || $n > $highest) {
+                $highest = $n;
+                $player = $piece;
+            } else if ($n == $highest && $piece != $player) {
+                $player = NULL;  // ambiguous
+            }
+        }
+        if ($player !== NULL) {
+            return Board::otherPlayer($player);
         }
         // If only one player's edges are shown, we assume the
         // diagram is about that player's connection (e.g., an edge
