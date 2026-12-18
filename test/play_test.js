@@ -50,8 +50,16 @@ var assert = require('assert');
     // outside of the cells.
     async function cornerXY() {
         await svg.scrollIntoViewIfNeeded();
-        var q;
+        var bb = await svg.boundingBox();
         return {x: bb.x + 2, y: bb.y + 2};
+    }
+    // Click a toolbar button. The toolbar is only visible while the
+    // mouse is over the board.
+    async function button(name) {
+        var q = await cornerXY();
+        await page.mouse.move(q.x, q.y);
+        await toolbarVisible(true, 'toolbar visible for clicking ' + name);
+        await div.locator('button.hexboard-' + name).click();
     }
     async function stones() {
         return {
@@ -141,23 +149,22 @@ var assert = require('assert');
     await shot('played');
 
     // Undo, redo, back to the original, redo all.
-    await div.locator('button.hexboard-prev').click();
+    await button('prev');
     assert.deepStrictEqual(await stones(), s2, 'undo');
-    await div.locator('button.hexboard-next').click();
+    await button('next');
     assert.deepStrictEqual(await stones(), s3, 'redo');
-    await div.locator('button.hexboard-first').click();
+    await button('first');
     var s4 = await stones();
     assert.deepStrictEqual([s4.red, s4.blue, s4.dots], [s0.red, s0.blue, 0], 'first');
     await page.mouse.move(0, 0);
     assert.ok((await boardShot()).equals(pristine), 'back to original is pixel-identical');
     assert.ok(await div.locator('button.hexboard-prev').isDisabled(), 'undo disabled');
-    await div.locator('button.hexboard-last').click();
+    await button('last');
     assert.deepStrictEqual(await stones(), s3, 'redo all');
 
     // Keyboard: after clicking on the board, Left/Right undo/redo,
     // Home/End go to the original diagram/the last move.
-    var bb = await svg.boundingBox();
-    q = await cornerXY();
+    var q = await cornerXY();
     await page.mouse.click(q.x, q.y);  // focus without playing
     assert.deepStrictEqual(await stones(), s3, 'click outside cells');
     await page.keyboard.press('ArrowLeft');
@@ -168,7 +175,7 @@ var assert = require('assert');
     assert.deepStrictEqual(await stones(), s4, 'home');
     await page.keyboard.press('End');
     assert.deepStrictEqual(await stones(), s3, 'end');
-    await div.locator('button.hexboard-prev').click();
+    await button('prev');
     await page.keyboard.press('ArrowRight');
     assert.deepStrictEqual(await stones(), s3, 'keys work after clicking a button');
     await page.keyboard.press('Control+z');
@@ -179,19 +186,33 @@ var assert = require('assert');
     await page.keyboard.press('Control+Shift+z');
     assert.deepStrictEqual(await stones(), s3, 'ctrl-shift-z');
 
-    // While the board has focus, its toolbar is visible even when the
-    // mouse is elsewhere. Esc removes the focus, which hides the
-    // toolbar; then the keys are ignored.
+    // The r, b, and c keys set or switch whose turn it is.
+    var t0 = await toMove();
+    await page.keyboard.press('c');
+    assert.notStrictEqual(await toMove(), t0, 'c key');
+    await page.keyboard.press('c');
+    assert.strictEqual(await toMove(), t0, 'c key again');
+    await page.keyboard.press('r');
+    assert.ok(/^Red/.test(await toMove()), 'r key');
+    await page.keyboard.press('b');
+    assert.ok(/^Blue/.test(await toMove()), 'b key');
+    await page.keyboard.press('b');
+    assert.ok(/^Blue/.test(await toMove()), 'b key again');
+    if (!/^Blue/.test(t0)) {
+        await page.keyboard.press('r');
+    }
+    assert.strictEqual(await toMove(), t0, 'back to the original color');
+
+    // The toolbar is only visible while the mouse is over the board,
+    // even when the board has focus. The keys still work then.
     await page.mouse.move(1, 1);
-    await page.waitForTimeout(500);
-    await toolbarVisible(true, 'visible while focused, mouse elsewhere');
-    await shot('focused');
-    await page.keyboard.press('Escape');
-    await toolbarVisible(false, 'Esc hides the toolbar');
+    await toolbarVisible(false, 'hidden while focused, mouse elsewhere');
     await page.keyboard.press('ArrowLeft');
-    assert.deepStrictEqual(await stones(), s3, 'keys ignored after Esc');
-    q = await cornerXY();
-    await page.mouse.click(q.x, q.y);  // focus the board again
+    assert.deepStrictEqual(await stones(), s2, 'keys work with the mouse elsewhere');
+    await page.waitForTimeout(300);
+    await toolbarVisible(false, 'keys do not show the toolbar with the mouse elsewhere');
+    await page.keyboard.press('ArrowRight');
+    assert.deepStrictEqual(await stones(), s3, 'right arrow with the mouse elsewhere');
 
     await page.mouse.click(1, 1);  // focus elsewhere
     await page.keyboard.press('ArrowLeft');
@@ -203,18 +224,17 @@ var assert = require('assert');
     await page.mouse.move(q.x, q.y);
     await toolbarVisible(true, 'visible on hover');
     var t1 = await toMove();
-    await div.locator('button.hexboard-color').click();
+    await button('color');
     assert.notStrictEqual(await toMove(), t1, 'color switch');
 
     // A new move after undo discards the undone moves.
-    await div.locator('button.hexboard-prev').click();
+    await button('prev');
     await click(cells[2]);
     assert.ok(await div.locator('button.hexboard-next').isDisabled(), 'redo discarded');
     await page.mouse.move(0, 0);
     await shot('final');
 
-    // The toolbar is only visible while the mouse is over the board
-    // or the board has focus.
+    // The toolbar is only visible while the mouse is over the board.
     await page.mouse.click(1, 1);  // no focus, mouse elsewhere
     await page.mouse.move(2, 2);
     await toolbarVisible(false, 'active: hidden when inactive');
@@ -226,16 +246,10 @@ var assert = require('assert');
     await toolbarVisible(true, 'active: visible while over the toolbar');
     await page.mouse.move(1, 1);
     await toolbarVisible(false, 'active: hidden after the mouse leaves');
-    q = await cornerXY();
-    await page.mouse.click(q.x, q.y);  // focus the board
-    await page.mouse.move(1, 1);
-    await page.waitForTimeout(500);
-    await toolbarVisible(true, 'active: visible while focused');
-    await page.mouse.click(1, 1);
-    await toolbarVisible(false, 'active: hidden after losing focus');
 
     // Esc hides the toolbar even while the mouse is over the board,
-    // until the mouse leaves the board and comes back.
+    // until the mouse leaves the board and comes back, or a key is
+    // used on the board. Esc leaves the focus on the board.
     p = await cellXY(cells[0]);
     await page.mouse.click(p.x, p.y);
     await toolbarVisible(true, 'Esc: visible after clicking');
@@ -244,6 +258,12 @@ var assert = require('assert');
     await page.mouse.move(p.x + 10, p.y + 3, {steps: 3});
     await page.waitForTimeout(400);
     await toolbarVisible(false, 'Esc: still hidden after moving the mouse');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepStrictEqual(await stones(), s2, 'Esc: keys still work');
+    await toolbarVisible(true, 'Esc: visible after using a key');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+    await toolbarVisible(false, 'Esc: hidden again');
     await page.mouse.move(1, 1);
     await page.waitForTimeout(100);
     await page.mouse.move(p.x, p.y);

@@ -8,19 +8,17 @@
 // all, and changing whose turn it is. Shift-click places a stone of
 // the other color. When the board has focus (after clicking on it),
 // the arrow keys (or Ctrl-Z and Ctrl-Y/Ctrl-Shift-Z) undo and redo,
-// and Home and End go to the original diagram and to the last move.
-// Esc (or clicking elsewhere) removes the focus from the board.
+// Home and End go to the original diagram and to the last move, and
+// r, b, and c make it Red's or Blue's turn, or switch whose turn it
+// is. Clicking elsewhere removes the focus from the board.
 //
-// The toolbar floats below the board, over the content of the page,
-// and at most one toolbar is visible at a time: that of the board the
-// user interacted with last. Moving the mouse onto a board that has
-// been played in shows its toolbar (after a short delay, so that
-// boards passing under the mouse don't flash their toolbars). Moving
-// the mouse away from all boards shows the toolbar of the board with
-// the keyboard focus, if any. Using the keyboard shows the toolbar of
-// the board with the keyboard focus. Esc hides the toolbar until the
-// mouse moves to another board or off the boards, or the user clicks
-// on a board.
+// The toolbar floats below the board, over the content of the page.
+// Only the board under the mouse shows its toolbar (after a short
+// delay, so that boards passing under the mouse don't flash their
+// toolbars), and only once the board has been played in. Esc hides
+// the toolbar until the mouse leaves the board and comes back, or the
+// user clicks on the board or uses a key on it. Using a key on a
+// board hides the toolbar of any other board under the mouse.
 //
 // Note: this file is loaded through ResourceLoader, which in
 // MediaWiki 1.23 only understands ES5. Do not use any newer
@@ -413,6 +411,15 @@
         this.updateToolbar();
     };
 
+    // Make it the given color's turn. This counts as playing in the
+    // board, so the toolbar appears.
+    Board.prototype.setColor = function (color) {
+        if (color !== this.toMove) {
+            this.switchColor();
+        }
+        this.showToolbar();
+    };
+
     // ----------------------------------------------------------------------
     // Toolbar.
 
@@ -436,8 +443,9 @@
             b.innerHTML = html;
             b.addEventListener('click', function () {
                 fn.call(self);
-                // A disabled button loses the focus; keep it on the board.
-                if (b.disabled && document.activeElement === b) {
+                // A button loses the focus when it is disabled or the
+                // toolbar is hidden; keep the focus on the board.
+                if (document.activeElement === b) {
                     self.div.focus();
                 }
             });
@@ -457,13 +465,13 @@
         this.updateToolbar();
     };
 
-    // Called on each move or navigation.
+    // Called on each move or navigation. Whether the toolbar is
+    // visible is decided by the event handlers below.
     Board.prototype.showToolbar = function () {
         if (!this.toolbar) {
             this.makeToolbar();
         }
         this.positionToolbar();
-        setOwner(this);
     };
 
     Board.prototype.setToolbarVisible = function (visible) {
@@ -523,9 +531,9 @@
         b.prev.disabled = this.current === 0;
         b.next.disabled = this.current === this.moves.length;
         b.last.disabled = this.current === this.moves.length;
-        b.color.innerHTML = stoneIcon(this.toMove) + ' color';
+        b.color.innerHTML = stoneIcon(this.toMove);
         b.color.title = (this.toMove === RED ? 'Red' : 'Blue') +
-            ' to move. Click to switch.';
+            ' to move. Click (or press c) to switch.';
     };
 
     // ----------------------------------------------------------------------
@@ -586,64 +594,44 @@
     // ----------------------------------------------------------------------
     // Which board's toolbar is visible (see the comment at the top).
 
-    var owner = null;      // the board whose toolbar is visible, if any
-    var mouseDiv = null;   // the board container the mouse is in, if any
-    var mouseBoard = null; // the board the mouse has been over long enough
-    var ownerTimer = null;
-    var dismissed = false; // Esc hid the toolbar; keep it hidden for now
+    var shown = null;     // the board whose toolbar is visible, if any
+    var mouseDiv = null;  // the board container the mouse is in, if any
+    var mouseTimer = null;
 
-    function setOwner(board) {
-        if (board === owner) {
+    function setShown(board) {
+        clearTimeout(mouseTimer);
+        if (board === shown) {
             return;
         }
-        if (owner) {
-            owner.setToolbarVisible(false);
+        if (shown) {
+            shown.setToolbarVisible(false);
         }
-        owner = board;
-        if (owner) {
-            owner.setToolbarVisible(true);
+        shown = board;
+        if (shown) {
+            shown.setToolbarVisible(true);
         }
     }
 
-    // The board with the keyboard focus, if it has a toolbar.
-    function focusedBoard() {
-        var el = document.activeElement;
-        var div = el && el.closest ? el.closest('div.hexboard[data-hexboard]') : null;
-        return div && div.hexboard && div.hexboard.toolbar ? div.hexboard : null;
+    // Show the toolbar of the board under the mouse, if it has one.
+    function showMouseBoard() {
+        var board = mouseDiv && mouseDiv.hexboard;
+        setShown(board && board.toolbar ? board : null);
     }
 
     // Keep track of which board the mouse is over (including its
-    // toolbar). Only boards with a toolbar count.
+    // toolbar). When it changes, show the toolbar of the new board,
+    // if any, after a delay.
     function trackMouse(target) {
         var div = target && target.closest ? target.closest('div.hexboard[data-hexboard]') : null;
-        var board;
-        if (div && !(div.hexboard && div.hexboard.toolbar)) {
-            div = null;
-        }
         if (div === mouseDiv) {
             return;
         }
         mouseDiv = div;
-        // After Esc, the toolbar stays hidden until the mouse moves to
-        // a different board, or off the boards.
-        dismissed = false;
-        clearTimeout(ownerTimer);
-        if (div) {
-            board = div.hexboard;
-            if (board === owner) {
-                mouseBoard = board;
-            } else {
-                ownerTimer = setTimeout(function () {
-                    mouseBoard = board;
-                    setOwner(board);
-                }, SHOW_DELAY);
-            }
-        } else {
-            mouseBoard = null;
-            ownerTimer = setTimeout(function () {
-                setOwner(focusedBoard());
-            }, HIDE_DELAY);
+        clearTimeout(mouseTimer);
+        if (div && shown && div === shown.div) {
+            return;
         }
+        mouseTimer = setTimeout(showMouseBoard, div ? SHOW_DELAY : HIDE_DELAY);
     }
 
     function onMouseMove(event) {
@@ -669,18 +657,6 @@
         }
     }
 
-    // When the keyboard focus moves (e.g., the user clicks elsewhere),
-    // and the mouse is not over a board, show the toolbar of the board
-    // with the focus, if any. We wait until the focus has actually
-    // moved.
-    function onFocusChange() {
-        setTimeout(function () {
-            if (!mouseBoard && !dismissed) {
-                setOwner(focusedBoard());
-            }
-        }, 0);
-    }
-
     function onClick(event) {
         if (event.button !== 0 || !svgEvent(event)) {
             return;
@@ -690,19 +666,14 @@
             return;
         }
         board.div.focus();
-        if (board.toolbar) {
-            clearTimeout(ownerTimer);
-            dismissed = false;
-            mouseBoard = board;
-            setOwner(board);
-        }
+        mouseDiv = board.div;
         var idx = board.cellAt(event);
-        if (!board.playable(idx)) {
-            return;
+        if (board.playable(idx)) {
+            event.preventDefault();
+            board.clearHover();
+            board.play(idx, event.shiftKey);
         }
-        event.preventDefault();
-        board.clearHover();
-        board.play(idx, event.shiftKey);
+        showMouseBoard();
     }
 
     // Avoid selecting text when clicking quickly on a board.
@@ -718,7 +689,13 @@
         'ArrowRight': Board.prototype.redo,
         'Right': Board.prototype.redo,
         'Home': Board.prototype.first,
-        'End': Board.prototype.last
+        'End': Board.prototype.last,
+        'c': function () { this.setColor(other(this.toMove)); },
+        'C': function () { this.setColor(other(this.toMove)); },
+        'r': function () { this.setColor(RED); },
+        'R': function () { this.setColor(RED); },
+        'b': function () { this.setColor(BLUE); },
+        'B': function () { this.setColor(BLUE); }
     };
 
     // Keyboard navigation, when the board (or one of its toolbar
@@ -727,14 +704,10 @@
         var fn, key;
         var el = document.activeElement;
         var div = el && el.closest ? el.closest('div.hexboard[data-hexboard]') : null;
-        if ((event.key === 'Escape' || event.key === 'Esc') && (owner || div)) {
-            // Remove the focus from the board, and hide the toolbar.
-            if (div) {
-                el.blur();
-            }
-            clearTimeout(ownerTimer);
-            setOwner(null);
-            dismissed = true;
+        if (event.key === 'Escape' || event.key === 'Esc') {
+            // Hide the toolbar (until the mouse leaves the board and
+            // comes back).
+            setShown(null);
             return;
         }
         if (!div || !div.hexboard) {
@@ -759,19 +732,14 @@
         }
         event.preventDefault();
         fn.call(div.hexboard);
-        // Show the toolbar of the board the key acts on.
-        if (div.hexboard.toolbar) {
-            clearTimeout(ownerTimer);
-            dismissed = false;
-            setOwner(div.hexboard);
-        }
+        // Show the toolbar of this board if the mouse is over it, and
+        // otherwise hide the toolbar of the board under the mouse.
+        setShown(div === mouseDiv && div.hexboard.toolbar ? div.hexboard : null);
     }
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mouseout', onMouseOut);
-    document.addEventListener('focusin', onFocusChange);
-    document.addEventListener('focusout', onFocusChange);
     document.addEventListener('click', onClick);
     document.addEventListener('mousedown', onMouseDown);
 
