@@ -50,7 +50,7 @@ class G
     // Calculate floor($num/$den) as an exact integer value. Note:
     // always rounding down, not towards zero. The denominator must
     // not be 0.
-    public function intdiv($num, $den) {
+    public static function intdiv($num, $den) {
         if ($den < 0) {
             $den = -$den;
             $num = -$num;
@@ -64,7 +64,7 @@ class G
 
     // A mathematically accurate modulo function. The returned modulus
     // is >= 0.
-    public function intmod($num, $den) {
+    public static function intmod($num, $den) {
         if ($den < 0) {
             $den = -$den;
         }
@@ -78,7 +78,7 @@ class G
     // The substr function in PHP 5 is broken: it returns false
     // instead of "" when extracting the last 0 characters of a
     // string.
-    public function substr($string, $start, $length = NULL) {
+    public static function substr($string, $start, $length = NULL) {
         if ($length === NULL) {
             $s = substr($string, $start);
         } else {
@@ -91,7 +91,7 @@ class G
     // not present. This is needed to avoid excessive NOTICE-level
     // error messages in the web server log. PHP 7 (maybe) has a
     // special operator '??' for this, but it is lacking in PHP 5.
-    public function lookup($array, $key, $default) {
+    public static function lookup($array, $key, $default) {
         if (array_key_exists($key, $array)) {
             return $array[$key];
         } else {
@@ -108,13 +108,13 @@ class G
 class Log 
 {
     // A global variable to hold log messages and warnings.
-    function init() {
+    static function init() {
         global $log_output;
         $log_output = array ();
     }
     
     // Write a debug message.
-    function debug($string) {
+    static function debug($string) {
         global $log_output;
         
         $log_output[] = "DEBUG: " . $string . "<br>";
@@ -122,14 +122,14 @@ class Log
     
     // Write a user warning. We use this for things like syntax errors in
     // the Hex tags.
-    function warning($string) {
+    static function warning($string) {
         global $log_output;
         
         $log_output[] = "<font color=\"red\">WARNING: " . $string . "</font><br>";
     }
     
     // Retrieve log and warning messages.
-    function get() {
+    static function get() {
         global $log_output;
         $s = implode("", $log_output);
         Log::init();
@@ -248,7 +248,7 @@ class Point
     }
 
     // The inverse of toIndex(). The input string must be well-formed.
-    public function fromIndex($s) {
+    public static function fromIndex($s) {
         $parts = explode(",", $s);
         $x = (int)$parts[0];
         $y = (int)$parts[1];
@@ -264,7 +264,7 @@ class Point
 
     // Convert a Hex cell name to a point. Must be well-formed, or
     // else we return NULL.
-    public function fromCellName($s) {
+    public static function fromCellName($s) {
         $len = strlen($s);
         for ($i = 0; $i < $len; $i++) {
             $c = $s[$i];
@@ -413,7 +413,7 @@ class PointSet extends PointMap {
     }
 
     // Construct the rectangle [0..w) x [0..h).
-    public function rectangle($w, $h) {
+    public static function rectangle($w, $h) {
         $set = new PointSet();
         for ($y = 0; $y < $h; $y++) {
             for ($x = 0; $x < $w; $x++) {
@@ -554,7 +554,7 @@ class PointSet extends PointMap {
     // this line minus its topmost point. For efficiency, the "fill"
     // data structure stores differences between pixels, rather than
     // pixels themselves.
-    private function add_fill_line($fill, $p0, $p1) {
+    private static function add_fill_line($fill, $p0, $p1) {
         if ($p0->y <= $p1->y) {
             PointSet::add_fill_line_aux($fill, -1, $p0, $p1);
         } else {
@@ -563,7 +563,7 @@ class PointSet extends PointMap {
     }
 
     // Like add_fill_line, but also assume $y0 <= $y1.
-    private function add_fill_line_aux($fill, $w, $p0, $p1) {
+    private static function add_fill_line_aux($fill, $w, $p0, $p1) {
         $x0 = $p0->x;
         $y0 = $p0->y;
         $x1 = $p1->x;
@@ -682,7 +682,7 @@ class Board
         return G::lookup($this->edges, $key, false);
     }
 
-    public function otherPlayer($player) {
+    public static function otherPlayer($player) {
         switch ($player) {
         case Board::RED:
             return Board::BLUE;
@@ -1380,7 +1380,6 @@ class SetExpression {
 
     public function __construct($s) {
         $this->text = (string)$s;
-        $this->warnings = array ();
     }
 
     // Lexing
@@ -1456,7 +1455,7 @@ class SetExpression {
             $row = $cell->y;
             if ($col < 0 || $col >= HEX_MAX_COLUMNS || $row < 0 || $row >= HEX_MAX_ROWS) {
                 return ["type" => SetExpression::ERROR,
-                        value => "Invalid cell name: {$cell_name}"
+                        "value" => "Invalid cell name: {$cell_name}"
                         ];
             }
             return ["type" => SetExpression::CELL,
@@ -1572,7 +1571,6 @@ class SetExpression {
                 break;
             case SetExpression::ERROR:
                 Log::warning($tok["value"]);
-                continue;
                 break;
             }
         }
@@ -1670,7 +1668,7 @@ class T_SVG {
         $this->hgt = $board->rows | 0;
         $this->visible = $board->visible;
 
-        $this->svg_142 = $scale | 0;
+        $this->svg_142 = intval($scale);
         if      ($this->svg_142 > 0 && strstr($scale, "px")) {
             $this->svg_unit_name = "px";
         } else if ($this->svg_142 > 0 && strstr($scale, "mm")) {
@@ -1751,8 +1749,8 @@ class T_SVG {
         $this->view_hgt = $bbox_hgt + $this->north_offset + $this->south_offset;
  
         // convert wid/hgt from viewpoint coords to svg units (mm or px)
-        $this->svg_wid = ($this->view_wid * $this->svg_142 + 71) / 142 | 0;
-        $this->svg_hgt = ($this->view_hgt * $this->svg_142 + 71) / 142 | 0;
+        $this->svg_wid = (int)(($this->view_wid * $this->svg_142 + 71) / 142);
+        $this->svg_hgt = (int)(($this->view_hgt * $this->svg_142 + 71) / 142);
     }
 
     private function style()
@@ -2121,7 +2119,7 @@ class T_SVG {
         return "</svg>";
     }
 
-    function hexboard_make_board($board)
+    static function hexboard_make_board($board)
     {
         $rows = $board->rows;
         $cols = $board->cols;
