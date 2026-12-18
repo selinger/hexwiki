@@ -12,6 +12,18 @@
 
 .hexboard-toolbar-inner {
     display: inline-block;
+    transition: opacity 0.15s, visibility 0.15s;
+}
+
+/* A hidden toolbar keeps its space, so that the page does not jump. */
+.hexboard-toolbar-hidden .hexboard-toolbar-inner {
+    visibility: hidden;
+    opacity: 0;
+}
+
+/* The "x" button is not needed when the toolbar hides itself. */
+.hexboard-toolbar-auto button.hexboard-close {
+    display: none;
 }
 
 /* For inline boards, the toolbar is an overlay below the board. */

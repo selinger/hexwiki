@@ -9,8 +9,9 @@
 // the other color. When the board has focus (after clicking on it),
 // the arrow keys (or Ctrl-Z and Ctrl-Y/Ctrl-Shift-Z) undo and redo,
 // and Home and End go to the original diagram and to the last move.
-// The toolbar can be hidden with its "x" button; it reappears on the
-// next move or navigation.
+// By default, the toolbar is only shown while the board is active,
+// i.e., while the mouse is over the board or its toolbar, or the board
+// has the keyboard focus (see PANEL_MODE).
 //
 // Note: this file is loaded through ResourceLoader, which in
 // MediaWiki 1.23 only understands ES5. Do not use any newer
@@ -43,6 +44,19 @@
     var GHOST_OPACITY = 0.25;
     var GHOST_RED_COLOR = RED_COLOR;
     var GHOST_BLUE_COLOR = '#0a64ff';
+
+    // When to show the toolbar of a board that has been played in:
+    // 'active'        - only while the board is active (see above).
+    // 'active-inline' - like 'active' for inline boards; always for
+    //                   other boards.
+    // 'always'        - always; the toolbar has an "x" button that
+    //                   hides it until the next move or navigation.
+    // This can be overridden by setting window.hexboardPanels.
+    var PANEL_MODE = 'active';
+
+    // How long the toolbar stays visible after the mouse leaves the
+    // board, in milliseconds.
+    var HIDE_DELAY = 300;
 
     function other(color) {
         return color === RED ? BLUE : RED;
@@ -413,7 +427,8 @@
         bar.className = 'hexboard-toolbar';
         inner.className = 'hexboard-toolbar-inner';
         bar.appendChild(inner);
-        if (window.getComputedStyle(this.div).display.indexOf('inline') === 0) {
+        this.overlay = window.getComputedStyle(this.div).display.indexOf('inline') === 0;
+        if (this.overlay) {
             bar.className += ' hexboard-toolbar-overlay';
             this.div.style.position = 'relative';
         }
@@ -443,20 +458,60 @@
         this.updateToolbar();
     };
 
+    // Called on each move or navigation.
     Board.prototype.showToolbar = function () {
         if (!this.toolbar) {
             this.makeToolbar();
         }
-        if (this.toolbar.style.display === 'none') {
-            this.toolbar.style.display = '';
-        }
+        this.closed = false;
         this.positionToolbar();
+        this.updatePanel();
     };
 
+    // Called by the "x" button.
     Board.prototype.hideToolbar = function () {
-        this.toolbar.style.display = 'none';
+        this.closed = true;
         // Keep the keyboard focus on the board.
         this.div.focus();
+        this.updatePanel();
+    };
+
+    // Is the toolbar only shown while the board is active?
+    Board.prototype.autoHide = function () {
+        var mode = window.hexboardPanels || PANEL_MODE;
+        return mode === 'active' || (mode === 'active-inline' && this.overlay);
+    };
+
+    Board.prototype.isActive = function () {
+        return this.mouseInside || this.div.contains(document.activeElement);
+    };
+
+    // Show or hide the toolbar, as appropriate. A hidden toolbar keeps
+    // its space, so that the page does not jump.
+    Board.prototype.updatePanel = function () {
+        if (!this.toolbar) {
+            return;
+        }
+        var auto = this.autoHide();
+        var hidden = auto ? !this.isActive() : this.closed;
+        this.toolbar.className = this.toolbar.className
+            .replace(/ hexboard-toolbar-(hidden|auto)/g, '') +
+            (hidden ? ' hexboard-toolbar-hidden' : '') +
+            (auto ? ' hexboard-toolbar-auto' : '');
+    };
+
+    // Record whether the mouse is over the board or its toolbar.
+    Board.prototype.setMouseInside = function (inside) {
+        var self = this;
+        this.mouseInside = inside;
+        clearTimeout(this.hideTimer);
+        if (inside) {
+            this.updatePanel();
+        } else {
+            this.hideTimer = setTimeout(function () {
+                self.updatePanel();
+            }, HIDE_DELAY);
+        }
     };
 
     // Center the toolbar under the bottom row of the board. If that
@@ -569,8 +624,26 @@
     }
 
     var hovered = null;  // the board with a hover marker, if any
+    var mouseDiv = null; // the board container the mouse is in, if any
+
+    // Keep track of which board the mouse is over (including its
+    // toolbar), to show and hide toolbars.
+    function trackMouse(target) {
+        var div = target && target.closest ? target.closest('div.hexboard[data-hexboard]') : null;
+        if (div === mouseDiv) {
+            return;
+        }
+        if (mouseDiv && mouseDiv.hexboard) {
+            mouseDiv.hexboard.setMouseInside(false);
+        }
+        mouseDiv = div;
+        if (mouseDiv) {
+            boardOf(mouseDiv).setMouseInside(true);
+        }
+    }
 
     function onMouseMove(event) {
+        trackMouse(event.target);
         var board = svgEvent(event) ? boardOf(event.target) : null;
         if (hovered && hovered !== board) {
             hovered.clearHover();
@@ -583,9 +656,23 @@
     }
 
     function onMouseOut(event) {
-        if (!event.relatedTarget && hovered) {
-            hovered.clearHover();
-            hovered = null;
+        if (!event.relatedTarget) {
+            trackMouse(null);
+            if (hovered) {
+                hovered.clearHover();
+                hovered = null;
+            }
+        }
+    }
+
+    // When the keyboard focus moves into or out of a board, update
+    // its toolbar (once the focus has actually moved).
+    function onFocusChange(event) {
+        var div = event.target && event.target.closest ? event.target.closest('div.hexboard[data-hexboard]') : null;
+        if (div && div.hexboard) {
+            setTimeout(function () {
+                div.hexboard.updatePanel();
+            }, 0);
         }
     }
 
@@ -656,6 +743,8 @@
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mouseout', onMouseOut);
+    document.addEventListener('focusin', onFocusChange);
+    document.addEventListener('focusout', onFocusChange);
     document.addEventListener('click', onClick);
     document.addEventListener('mousedown', onMouseDown);
 
