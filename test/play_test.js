@@ -233,8 +233,19 @@ var assert = require('assert');
     assert.strictEqual(await toMove(), t1, 'color follows the move list');
     await button('color');
 
-    // A new move after undo discards the undone moves.
+    // Going back one move makes it the turn of the removed stone's
+    // color, so it can be tried elsewhere. (The last move was a
+    // shift-click, so this differs from the opposite of the previous
+    // stone.)
+    var lastColor = await div.evaluate(function (el) {
+        var b = el.hexboard;
+        return b.moves[b.current - 1].color;
+    });
     await button('prev');
+    assert.strictEqual(await toMove(), (lastColor === 'r' ? 'Red' : 'Blue') +
+        ' to move. Click (or press c) to switch.', 'color of the next stone');
+
+    // A new move after undo discards the undone moves.
     await click(cells[2]);
     assert.ok(await div.locator('button.hexboard-next').isDisabled(), 'redo discarded');
     await page.mouse.move(0, 0);

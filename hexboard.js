@@ -366,6 +366,20 @@
         this.redo();
     };
 
+    // After navigating, whose turn it is follows from the move list:
+    // the color of the next stone, if any; otherwise the opposite of
+    // the previous stone; or, with no moves, the diagram's default.
+    // (Changing whose turn it is only affects the next stone.)
+    Board.prototype.setToMove = function () {
+        if (this.current < this.moves.length) {
+            this.toMove = this.moves[this.current].color;
+        } else if (this.current > 0) {
+            this.toMove = other(this.moves[this.current - 1].color);
+        } else {
+            this.toMove = this.initialToMove;
+        }
+    };
+
     Board.prototype.undo = function () {
         if (this.current === 0) {
             return;
@@ -373,10 +387,7 @@
         this.current--;
         var move = this.moves[this.current];
         this.cells[move.idx] = EMPTY;
-        // Whose turn it is follows from the move list: the opposite of
-        // the previous stone, or, at the start, the diagram's default.
-        // (Changing whose turn it is only affects the next stone.)
-        this.toMove = this.current > 0 ? other(this.moves[this.current - 1].color) : this.initialToMove;
+        this.setToMove();
         this.redraw();
         this.showToolbar();
     };
@@ -388,7 +399,7 @@
         var move = this.moves[this.current];
         this.current++;
         this.cells[move.idx] = move.color;
-        this.toMove = other(move.color);
+        this.setToMove();
         this.redraw();
         this.showToolbar();
     };
