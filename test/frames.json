@@ -55,5 +55,22 @@
    "moves": "B 1:a5 2:b4 3:b5 4:c4 5:d5 6:d6 7:c5 8:e3 9:e4 10:f3 11:g4 12:g5 13:f4 14:h2 15:i3 16:i4 17:h3 18:j1 19:j2 20:k1 21:k2",
    "frame": "first"
   }
+ },
+ {
+  "page": "Numbering (short form)",
+  "tag": "hexboard",
+  "input": "",
+  "args": {
+   "size": "3x3",
+   "moves": "1:b1 swap c2 {R a3} b3 A:c3 c1"
+  }
+ },
+ {
+  "page": "Nested frames (warning)",
+  "tag": "hexboard",
+  "input": "\n<frame contents=\"R a1\">A diagram in a comment: <hexboard size=\"2x2\"><frame contents=\"B a1\"/></hexboard></frame>\n",
+  "args": {
+   "size": "2x2"
+  }
  }
 ]

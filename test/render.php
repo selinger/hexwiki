@@ -55,7 +55,7 @@ function file_opt($opts, $key) {
 }
 
 echo "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n";
-echo "<style>.case { margin: 0 0 1em 0; display: flow-root; } .case h3 { font: bold 13px sans-serif; margin: 1em 0 0.2em 0; } pre { font-size: 11px; white-space: pre-wrap; color: #555; }</style>\n";
+echo "<style>.case { margin: 0 0 1em 0; display: flow-root; } .case h3 { font: bold 13px sans-serif; margin: 1em 0 0.2em 0; } .tleft { float: left; clear: left; margin: 0.5em 1.4em 1.3em 0; } .tright { float: right; clear: right; margin: 0.5em 0 1.3em 1.4em; } pre { font-size: 11px; white-space: pre-wrap; color: #555; }</style>\n";
 echo file_opt($opts, "--head");
 echo "</head><body>\n";
 echo file_opt($opts, "--body");
@@ -96,7 +96,7 @@ foreach ($indices as $i) {
             $args = $d["args"];
             $args["frame"] = (string)$k;
             $html = hexboardNewTag($d["input"], $args, $parser, $frame);
-            if (strpos($html, "Invalid frame") !== false) {
+            if (strpos($html, "Invalid frame") !== false || strpos($html, "hexboard-frames") === false) {
                 break;
             }
             echo "<div class=\"case\" id=\"d{$i}-f{$k}\">{$html}</div>\n";

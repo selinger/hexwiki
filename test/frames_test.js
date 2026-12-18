@@ -117,6 +117,25 @@ var assert = require('assert');
     await page.keyboard.press('End');
     await compareFrame(end, 'end of the main line');
 
+    // Playing after the last frame can also be undone with the main
+    // line button.
+    p = await div.evaluate(function (el) {
+        var b = el.hexboard;
+        var c = b.center(b.cells.indexOf('e'));
+        var pt = b.svg.createSVGPoint();
+        pt.x = c.x;
+        pt.y = c.y;
+        pt = pt.matrixTransform(b.svg.getScreenCTM());
+        return {x: pt.x, y: pt.y};
+    });
+    await page.mouse.click(p.x, p.y);
+    await page.mouse.move(1, 1);
+    assert.strictEqual(await counter(), (end + 1) + '/' + (end + 1), 'counter after playing at the end');
+    assert.ok(!(await disabled('main')), 'main line enabled after playing at the end');
+    await div.locator('button.hexboard-main').click();
+    assert.strictEqual(await counter(), end + '/' + end, 'back at the end');
+    await compareFrame(end, 'main line from the end');
+
     assert.deepStrictEqual(errors, [], 'no errors');
     await browser.close();
     console.log('frames_test: all checks passed for ' + caseId + ' (' + n + ' frames)');
