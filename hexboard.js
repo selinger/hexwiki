@@ -208,7 +208,8 @@
             'first': 'M2,2h2v10h-2zM12,2v10l-7,-5z',
             'prev': 'M10,2v10l-7,-5z',
             'next': 'M4,2v10l7,-5z',
-            'last': 'M12,2h-2v10h2zM2,2v10l7,-5z'
+            'last': 'M12,2h-2v10h2zM2,2v10l7,-5z',
+            'main': 'M7,2A5,5 0 1,1 2,7h2A3,3 0 1,0 7,4zM7,0v6l-3,-3z'
         };
         return '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">' +
             '<path fill="currentColor" d="' + paths[shape] + '"/></svg>';
@@ -223,6 +224,71 @@
     // ----------------------------------------------------------------------
     // A playable board.
 
+    var SHADE_COLORS = {g: '#c8c8c8', r: '#ffc4c0', b: '#c0d8ff'};
+
+    // Mirrors T_SVG::draw_shade() in hexboard.php.
+    function drawShade(x, y, color) {
+        return svgElement('path', {
+            'class': 'bodypath',
+            style: 'fill:' + color + ';',
+            d: 'M' + x + ',' + (y + 82) + 'l71,-41v-82l-71,-41l-71,41v82z'
+        });
+    }
+
+    // Expand the frames as given by hexboard.php, where each frame but
+    // the first only lists what changed, into full positions.
+    function expandFrames(list) {
+        var frames = [];
+        var i, f, prev, cells, labels, shading, k;
+        for (i = 0; i < list.length; i++) {
+            f = list[i];
+            if (i === 0) {
+                cells = f.cells.split('');
+                labels = f.labels;
+                shading = f.shading;
+            } else {
+                prev = frames[i - 1];
+                cells = prev.cells.slice();
+                labels = copy(prev.labels);
+                shading = copy(prev.shading);
+                for (k in f.cells) {
+                    if (f.cells.hasOwnProperty(k)) {
+                        cells[Number(k)] = f.cells[k];
+                    }
+                }
+                update(labels, f.labels);
+                update(shading, f.shading);
+            }
+            frames.push({cells: cells, labels: labels, shading: shading, dot: f.dot, tomove: f.tomove});
+        }
+        return frames;
+    }
+
+    function copy(obj) {
+        var result = {};
+        var k;
+        for (k in obj) {
+            if (obj.hasOwnProperty(k)) {
+                result[k] = obj[k];
+            }
+        }
+        return result;
+    }
+
+    // Apply changes to a map, where "" means removal.
+    function update(obj, changes) {
+        var k;
+        for (k in changes) {
+            if (changes.hasOwnProperty(k)) {
+                if (changes[k] === '') {
+                    delete obj[k];
+                } else {
+                    obj[k] = changes[k];
+                }
+            }
+        }
+    }
+
     function Board(div) {
         var data = JSON.parse(div.getAttribute('data-hexboard'));
         this.div = div;
@@ -232,19 +298,29 @@
         this.cols = data.cols;
         this.x0 = data.x0;
         this.y0 = data.y0;
-        // The original diagram.
-        this.initialCells = data.cells;
-        this.initialLabels = data.labels;
-        this.initialToMove = data.tomove;
-        // The moves played so far. Each move is an object {idx,
-        // color}, where idx is the cell index and color is the color
-        // of the stone. Moves at positions >= this.current have been
-        // undone, and can be redone.
+        this.noplay = !!data.noplay;
+        // The predefined frames, each with the full position: cells
+        // (an array), labels, shading (or null if the shading never
+        // changes), dot (the cell of the last move, or -1), and
+        // tomove. An ordinary diagram has a single frame.
+        this.frames = data.frames ? expandFrames(data.frames) :
+            [{cells: data.cells.split(''), labels: data.labels, shading: null, dot: -1, tomove: data.tomove}];
+        this.hasFrames = !!data.frames;
+        // The move list consists of the first this.limit frames,
+        // followed by the moves the user played. Each move is an
+        // object {idx, color}, where idx is the cell index and color
+        // is the color of the stone. When the user plays in a frame,
+        // the frames after it become unreachable, until the user goes
+        // back to the main line.
+        this.limit = this.frames.length;
         this.moves = [];
-        this.current = 0;
-        // The current position.
-        this.cells = this.initialCells.split('');
-        this.toMove = this.initialToMove;
+        // The current position in the move list: 0 is the first
+        // frame, and this.end() is the last position.
+        this.current = data.frames ? data.frame : 0;
+        this.comments = div.querySelectorAll('.hexboard-comment');
+        this.shadingLayer = this.svg.querySelector('g.hexboard-shading');
+        this.setPosition();
+        this.setToMove();
         // The cell currently under the mouse, or -1.
         this.hoverIdx = -1;
         this.hoverShift = false;
@@ -309,16 +385,35 @@
 
     // Is the given cell one where a stone can be placed?
     Board.prototype.playable = function (idx) {
-        return idx >= 0 && this.cells[idx] === EMPTY;
+        return idx >= 0 && !this.noplay && this.cells[idx] === EMPTY;
+    };
+
+    // The last position in the move list.
+    Board.prototype.end = function () {
+        return this.limit - 1 + this.moves.length;
+    };
+
+    // Compute the current position (this.cells, this.base, this.dot)
+    // from the frames and the moves.
+    Board.prototype.setPosition = function () {
+        var k = Math.min(this.current, this.limit - 1);
+        var i, move;
+        this.base = this.frames[k];
+        this.cells = this.base.cells.slice();
+        for (i = 0; i < this.current - k; i++) {
+            move = this.moves[i];
+            this.cells[move.idx] = move.color;
+        }
+        this.dot = this.current > k ? this.moves[this.current - k - 1].idx : this.base.dot;
     };
 
     // Return the label of a cell in the current position. Placing a
     // stone on a cell removes its label.
     Board.prototype.label = function (idx) {
-        if (this.cells[idx] !== this.initialCells.charAt(idx)) {
+        if (this.cells[idx] !== this.base.cells[idx]) {
             return '';
         }
-        return this.initialLabels[String(idx)];
+        return this.base.labels[String(idx)];
     };
 
     // Redraw the stones and labels.
@@ -345,81 +440,128 @@
             }
         }
         // Mark the last move, unless the stone has a label.
-        if (this.current > 0) {
-            last = this.moves[this.current - 1].idx;
-            if (!this.label(last)) {
-                p = this.center(last);
-                g.appendChild(drawDot(p.x, p.y));
-            }
+        last = this.dot;
+        if (last >= 0 && !this.label(last)) {
+            p = this.center(last);
+            g.appendChild(drawDot(p.x, p.y));
         }
+        this.redrawShading();
+        this.updateComments();
         this.updateToolbar();
         this.refreshHover();
+    };
+
+    // Redraw the shading, which can change from frame to frame.
+    Board.prototype.redrawShading = function () {
+        var g = this.shadingLayer;
+        var shading = this.base.shading;
+        var idx, p;
+        if (!g || !shading) {
+            return;
+        }
+        while (g.firstChild) {
+            g.removeChild(g.firstChild);
+        }
+        for (idx in shading) {
+            if (shading.hasOwnProperty(idx) && SHADE_COLORS[shading[idx]]) {
+                p = this.center(Number(idx));
+                g.appendChild(drawShade(p.x, p.y, SHADE_COLORS[shading[idx]]));
+            }
+        }
+    };
+
+    // Show the comment of the current frame, if any. Moves played by
+    // the user have no comments.
+    Board.prototype.updateComments = function () {
+        var i, el, k;
+        for (i = 0; i < this.comments.length; i++) {
+            el = this.comments[i];
+            k = Number(el.getAttribute('data-frame'));
+            el.className = k === this.current && k < this.limit ?
+                'hexboard-comment hexboard-comment-current' : 'hexboard-comment';
+        }
     };
 
     // Place a stone on the given cell. If swap is true, place a stone
     // of the other color.
     Board.prototype.play = function (idx, swap) {
         var color = swap ? other(this.toMove) : this.toMove;
-        // Playing a new move discards any moves that were undone.
-        this.moves.length = this.current;
+        if (this.current < this.limit - 1) {
+            // Playing in a frame makes the later frames unreachable.
+            this.limit = this.current + 1;
+            this.moves = [];
+        } else {
+            // Playing a new move discards any moves that were undone.
+            this.moves.length = this.current - (this.limit - 1);
+        }
         this.moves.push({idx: idx, color: color});
-        this.redo();
+        this.go(this.current + 1);
     };
 
     // After navigating, whose turn it is follows from the move list:
     // the color of the next stone, if any; otherwise the opposite of
     // the previous stone; or, with no moves, the diagram's default.
-    // (Changing whose turn it is only affects the next stone.)
+    // (Changing whose turn it is only affects the next stone.) The
+    // frames say whose turn it is in them, following the same rule.
     Board.prototype.setToMove = function () {
-        if (this.current < this.moves.length) {
-            this.toMove = this.moves[this.current].color;
-        } else if (this.current > 0) {
-            this.toMove = other(this.moves[this.current - 1].color);
+        var k = this.current - (this.limit - 1);
+        if (k < 0 || (k === 0 && this.moves.length === 0)) {
+            this.toMove = this.frames[this.current].tomove;
+        } else if (k < this.moves.length) {
+            this.toMove = this.moves[k].color;
         } else {
-            this.toMove = this.initialToMove;
+            this.toMove = other(this.moves[k - 1].color);
         }
+    };
+
+    // Go to the given position in the move list.
+    Board.prototype.go = function (position) {
+        this.current = position;
+        this.setPosition();
+        this.setToMove();
+        this.redraw();
+        this.showToolbar();
     };
 
     Board.prototype.undo = function () {
-        if (this.current === 0) {
-            return;
+        if (this.current > 0) {
+            this.go(this.current - 1);
         }
-        this.current--;
-        var move = this.moves[this.current];
-        this.cells[move.idx] = EMPTY;
-        this.setToMove();
-        this.redraw();
-        this.showToolbar();
     };
 
     Board.prototype.redo = function () {
-        if (this.current === this.moves.length) {
-            return;
+        if (this.current < this.end()) {
+            this.go(this.current + 1);
         }
-        var move = this.moves[this.current];
-        this.current++;
-        this.cells[move.idx] = move.color;
-        this.setToMove();
-        this.redraw();
-        this.showToolbar();
     };
 
-    // Go back to the original diagram. The moves can still be redone.
+    // Go to the start of the move list.
     Board.prototype.first = function () {
-        while (this.current > 0) {
-            this.undo();
+        if (this.current > 0) {
+            this.go(0);
         }
     };
 
     Board.prototype.last = function () {
-        while (this.current < this.moves.length) {
-            this.redo();
+        if (this.current < this.end()) {
+            this.go(this.end());
+        }
+    };
+
+    // Remove the user's moves, and go back to the frame where the user
+    // left the main line.
+    Board.prototype.mainLine = function () {
+        if (this.limit < this.frames.length) {
+            var k = this.limit - 1;
+            this.limit = this.frames.length;
+            this.moves = [];
+            this.go(k);
         }
     };
 
     // A summary of the board's state, to see whether it has changed.
     Board.prototype.state = function () {
-        return [this.current, this.moves.length, this.toMove, !!this.toolbar].join();
+        return [this.current, this.limit, this.moves.length, this.toMove, !!this.toolbar].join();
     };
 
     Board.prototype.switchColor = function () {
@@ -448,7 +590,11 @@
         var self = this;
         var bar = document.createElement('div');
         var inner = document.createElement('span');
-        bar.className = 'hexboard-toolbar hexboard-toolbar-hidden';
+        // The toolbar of a diagram with a predefined move sequence is
+        // always visible, and takes up room on the page.
+        this.fixed = this.hasFrames;
+        bar.className = this.fixed ? 'hexboard-toolbar hexboard-toolbar-fixed' :
+            'hexboard-toolbar hexboard-toolbar-hidden';
         inner.className = 'hexboard-toolbar-inner';
         bar.appendChild(inner);
         this.div.style.position = 'relative';
@@ -471,12 +617,23 @@
         }
         this.buttons = {
             first: button('first', icon('first'), 'Back to the start (Home)', Board.prototype.first),
-            prev: button('prev', icon('prev'), 'Back one move (Left)', Board.prototype.undo),
-            next: button('next', icon('next'), 'Forward one move (Right)', Board.prototype.redo),
-            last: button('last', icon('last'), 'Forward to the end (End)', Board.prototype.last),
-            color: button('color', '', 'Switch whose turn it is', Board.prototype.switchColor)
+            prev: button('prev', icon('prev'), 'Back one move (Left)', Board.prototype.undo)
         };
-        this.div.appendChild(bar);
+        if (this.hasFrames) {
+            this.counter = document.createElement('span');
+            this.counter.className = 'hexboard-counter';
+            inner.appendChild(this.counter);
+        }
+        this.buttons.next = button('next', icon('next'), 'Forward one move (Right)', Board.prototype.redo);
+        this.buttons.last = button('last', icon('last'), 'Forward to the end (End)', Board.prototype.last);
+        if (!this.noplay) {
+            this.buttons.color = button('color', '', 'Switch whose turn it is', Board.prototype.switchColor);
+            if (this.hasFrames) {
+                this.buttons.main = button('main', icon('main'), 'Back to the main line', Board.prototype.mainLine);
+            }
+        }
+        // Put the toolbar between the board and the comments, if any.
+        this.div.insertBefore(bar, this.div.querySelector('.hexboard-comments'));
         this.toolbar = bar;
         this.toolbarInner = inner;
         this.updateToolbar();
@@ -493,6 +650,9 @@
 
     Board.prototype.setToolbarVisible = function (visible) {
         var bar = this.toolbar;
+        if (this.fixed) {
+            return;
+        }
         bar.className = bar.className.replace(/ hexboard-toolbar-hidden/g, '') +
             (visible ? '' : ' hexboard-toolbar-hidden');
     };
@@ -546,11 +706,19 @@
         var b = this.buttons;
         b.first.disabled = this.current === 0;
         b.prev.disabled = this.current === 0;
-        b.next.disabled = this.current === this.moves.length;
-        b.last.disabled = this.current === this.moves.length;
-        b.color.innerHTML = stoneIcon(this.toMove);
-        b.color.title = (this.toMove === RED ? 'Red' : 'Blue') +
-            ' to move. Click to switch (c).';
+        b.next.disabled = this.current === this.end();
+        b.last.disabled = this.current === this.end();
+        if (b.color) {
+            b.color.innerHTML = stoneIcon(this.toMove);
+            b.color.title = (this.toMove === RED ? 'Red' : 'Blue') +
+                ' to move. Click to switch (c).';
+        }
+        if (b.main) {
+            b.main.disabled = this.limit === this.frames.length;
+        }
+        if (this.counter) {
+            this.counter.textContent = this.current + '/' + this.end();
+        }
     };
 
     // ----------------------------------------------------------------------
@@ -626,6 +794,9 @@
 
     function setShown(board) {
         clearTimeout(mouseTimer);
+        if (board && board.fixed) {
+            board = null;  // always visible
+        }
         if (board === shown) {
             return;
         }
@@ -776,6 +947,21 @@
     document.addEventListener('mouseout', onMouseOut);
     document.addEventListener('click', onClick);
     document.addEventListener('mousedown', onMouseDown);
+
+    // Diagrams with a predefined move sequence show their toolbar from
+    // the start.
+    function initFrames() {
+        var divs = document.querySelectorAll('div.hexboard-frames[data-hexboard]');
+        var i;
+        for (i = 0; i < divs.length; i++) {
+            boardOf(divs[i]).showToolbar();
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initFrames);
+    } else {
+        initFrames();
+    }
 
     // For testing: redraw a board from its data, without playing.
     window.hexboardRedraw = function (div) {

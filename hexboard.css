@@ -56,6 +56,62 @@
     vertical-align: middle;
 }
 
+/* A board with a predefined move sequence always shows its toolbar,
+   which takes up room on the page. */
+.hexboard-toolbar-fixed {
+    position: static;
+    width: auto;
+    margin: 2px 0 4px 0;
+}
+
+.hexboard-toolbar-fixed .hexboard-toolbar-inner {
+    box-shadow: none;
+}
+
+.hexboard-counter {
+    display: inline-block;
+    min-width: 3.5em;
+    margin: 0 3px 0 0;
+    text-align: center;
+    vertical-align: middle;
+    color: #444;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The comments of the frames of a predefined move sequence. They are
+   all in the same grid cell, so that the box is as tall as the
+   longest one, and only the current one is visible. */
+.hexboard-comments {
+    display: grid;
+    min-width: 20em;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 0.5em 0;
+    padding: 0.3em 0.6em;
+    border: 1px solid #c8ccd1;
+    border-radius: 3px;
+    background: #f8f9fa;
+    font-size: 90%;
+    line-height: 1.4;
+}
+
+.hexboard-comment {
+    grid-area: 1 / 1;
+    visibility: hidden;
+}
+
+.hexboard-comment-current {
+    visibility: visible;
+}
+
+.hexboard-comment > :first-child {
+    margin-top: 0;
+}
+
+.hexboard-comment > :last-child {
+    margin-bottom: 0;
+}
+
 /* A board gets keyboard focus when clicked. Don't draw a focus
    outline around it, so that the diagram's appearance does not
    change. */
