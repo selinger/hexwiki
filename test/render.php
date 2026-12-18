@@ -10,6 +10,9 @@
 //   --body=FILE      insert the contents of FILE at the top of <body>
 //   --foot=FILE      insert the contents of FILE at the end of <body>
 //   --source         show each diagram's source below it
+//   --frames         for diagrams with a predefined move sequence, also
+//                    render each frame k separately, with id dI-fK (for
+//                    frames_test.js)
 
 // Minimal stand-ins for the MediaWiki classes used by hexboard.php.
 class ParserOutput {
@@ -17,6 +20,18 @@ class ParserOutput {
 }
 class Parser {
     public function getOutput() { return new ParserOutput(); }
+    // A rough approximation of MediaWiki's wikitext parser: links,
+    // external links, bold, italics, and paragraphs.
+    public function recursiveTagParse($text, $frame = NULL) {
+        $text = htmlspecialchars($text, ENT_NOQUOTES);
+        $text = preg_replace('/\[\[([^|\]]*)\|([^\]]*)\]\]/', '<a href="#">$2</a>', $text);
+        $text = preg_replace('/\[\[([^\]]*)\]\]/', '<a href="#">$1</a>', $text);
+        $text = preg_replace('/\[(https?:[^ \]]*) ([^\]]*)\]/', '<a href="$1">$2</a>', $text);
+        $text = preg_replace("/'''(.*?)'''/", '<b>$1</b>', $text);
+        $text = preg_replace("/''(.*?)''/", '<i>$1</i>', $text);
+        $paras = preg_split('/\n\s*\n/', trim($text));
+        return '<p>' . implode("</p>\n<p>", $paras) . '</p>';
+    }
 }
 class PPFrame {}
 
@@ -65,10 +80,28 @@ foreach ($indices as $i) {
         foreach ($d["args"] as $k => $v) {
             $src .= "\n  {$k}=\"{$v}\"";
         }
-        $src .= $d["tag"] == "hex" ? ">{$d["input"]}</hex>" : "\n  />";
+        if ($d["tag"] == "hex") {
+            $src .= ">{$d["input"]}</hex>";
+        } else if (isset($d["input"]) && trim($d["input"]) !== "") {
+            $src .= ">{$d["input"]}</hexboard>";
+        } else {
+            $src .= "\n  />";
+        }
         echo "<details><summary style=\"font-size: 11px; color: #555\">source</summary><pre>" . htmlspecialchars($src) . "</pre></details>";
     }
     echo "</div>\n";
+    $has_frames = isset($d["args"]["moves"]) || (isset($d["input"]) && strpos($d["input"], "<frame") !== false);
+    if (isset($opts["--frames"]) && $d["tag"] == "hexboard" && $has_frames) {
+        for ($k = 0; ; $k++) {
+            $args = $d["args"];
+            $args["frame"] = (string)$k;
+            $html = hexboardNewTag($d["input"], $args, $parser, $frame);
+            if (strpos($html, "Invalid frame") !== false) {
+                break;
+            }
+            echo "<div class=\"case\" id=\"d{$i}-f{$k}\">{$html}</div>\n";
+        }
+    }
 }
 echo file_opt($opts, "--foot");
 echo "</body></html>\n";

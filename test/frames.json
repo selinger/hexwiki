@@ -1,0 +1,59 @@
+[
+ {
+  "page": "Flank (short form)",
+  "tag": "hexboard",
+  "input": "",
+  "args": {
+   "size": "6x12",
+   "edges": "none",
+   "coords": "none",
+   "visible": "area(a6,d6,g5,k3,k1,i1,e3,d3,a4)",
+   "contents": "R A:a6 b6 c6 e5 f5 h4 j3 B:k3 R J:a4",
+   "moves": "B 1:a5 2:b4 3:b5 4:c4 5:d5 6:d6 7:c5 8:e3 9:e4 10:f3 11:g4 12:g5 13:f4 14:h2 15:i3 16:i4 17:h3 18:j1 19:j2 20:k1 21:k2"
+  }
+ },
+ {
+  "page": "Flank (original)",
+  "tag": "hexboard",
+  "input": "",
+  "args": {
+   "size": "6x12",
+   "edges": "none",
+   "coords": "none",
+   "visible": "area(a6,d6,g5,k3,k1,i1,e3,d3,a4)",
+   "contents": "R A:a6 b6 c6 e5 f5 h4 j3 B:k3 R J:a4 2:b4 4:c4 6:d6 8:e3 10:f3 12:g5 14:h2 16:i4 18:j1 20:k1 B 1:a5 3:b5 5:d5 7:c5 9:e4 11:g4 13:f4 15:i3 17:h3 19:j2 21:k2"
+  }
+ },
+ {
+  "page": "FIFI25 vs. murasawa (full form)",
+  "tag": "hexboard",
+  "input": "\n<frame>[[Board Game Arena]] game between FIFI25 (Red) and murasawa (Blue), October 2021, with comments by Eric Demer. Step through the game with the buttons below the board, or with the arrow keys after clicking on the board.</frame>\n<frame move=\"1:a11\">FIFI25 plays 1. a11.</frame>\n<frame move=\"f6\">murasawa does ''not'' swap, and plays 2. f6.</frame>\n<frame move=\"e6\">'''Good.''' This works with the swap piece, since normally play towards an obtuse corner would favor whoever is on the [[short diagonal]], but a11 means it would favor Red here.</frame>\n<frame move=\"e4\"/>\n<frame move=\"g7\">h7 would normally be better ([[joseki]]), but g7 is good here, since if Blue connects to the right with 6. h5, then [[Peep|7. g5]] works well with f6, due to [[Edge_templates_everybody_should_know#Fifth_row_edge_templates_with_two_stones|the edge template that f5+g5 would form]].</frame>\n<frame move=\"f5\"/>\n<frame move=\"h5\"/>\n<frame move=\"h4\"/>\n<frame move=\"c4\">'''Good''' ([[joseki]]). Blue is fairly strong towards the left, so Blue will probably connect to the left edge. That means Red will probably need to ladder along the top, and c4 will be quite helpful with such a ladder.</frame>\n<frame move=\"c3\">[[Joseki]] again.</frame>\n<frame move=\"d3\"/>\n<frame move=\"c5\">This ends the [[joseki]].</frame>\n<frame move=\"e5\">This seemed fine to me until I saw Blue's response :-). Due to that response, Red should've tried j3 instead. (j3 would create a ladder along the top towards the left and a ladder along the right towards the bottom.)</frame>\n<frame move=\"e8\">This wins for Blue, though Blue did ''not'' keep the win: Due to c3, Blue can keep c5 connected ''and'' serving as an escape for height-3 ladders (Red can't [[Foiling|foil]]), so Blue connects left via f4 or c9. For the right, h4 gives Blue either a height-2 ladder plus a [[Switchback#Switchback_threat|switchback threat]] or a height-3 ladder, and either of those is enough to [[Climbing|climb]] to e8.</frame>\n<frame move=\"j3\"/>\n<frame move=\"h3\">This is locally good \u2014 Blue is being [[Tidiness|tidy]] before laddering along the right \u2014 and keeps Blue's win, but was not necessary: i4 wins more efficiently than h3. See [[#Blue's Connection Right|the variations for that]].</frame>\n<frame move=\"f4\">h3 reconnected Blue to the right, and f4 threatens Blue's connection left, so Blue should keep Blue's win by defending Blue's connection left, with c9.</frame>\n<frame move=\"j2\">Instead, Blue wastes a substantial fraction of a move, since Blue was already connected right. (See [[#Blue's Connection Right|the variations for that]].) Now, not only am I no longer able to prove that Blue wins, but I in fact prefer Red.</frame>\n<frame move=\"b4\">b5 was better ([[Minimax|minimaxing]]): It gives Red a [[ladder escape fork]] at b2, so the only advantage b4 might have over b5 is avoiding a potential [[peep]] at e2. However, that is almost-always much less important than the extra strength b5 gives along the left.\n\nHowever, even b5 is almost-certainly not enough here. I would've played b9 instead of either of b4, b5, due to Blue's strength towards the right. See my explanation of [[#the Situation on Top|the situation on top]].</frame>\n<frame move=\"b3\">If Blue was playing this as a [https://senseis.xmp.net/?TimeSuji timesuji], then I think Blue should've played g2 instead, so Blue would have more of them left.</frame>\n<frame move=\"g2\">Simple and fine, since this makes 20. b3 completely useless to Blue.</frame>\n<frame move=\"d8\">'''Very good:''' Before I saw Blue play this, the position looked good for Red. With this move, I am almost-certain that Blue wins. (Blue does ''not'' keep this almost-certain win.)</frame>\n<frame move=\"c8\">Red's only chance. c8 has a connection to the top, and c5 is an escape for ladders under c8, so the upward direction is [[settled region|settled]].</frame>\n<frame move=\"b9\">'''Blunder;''' now Red wins. ''Red'' keeps this win for the short rest of the game.\n\nBlue needed to [[#the Ladder Along the Bottom|defend along the bottom]], either immediately with b10 (simpler), or after threatening to cut through near the middle of the left edge (b8 is faster).</frame>\n<frame move=\"c9\">Forced.</frame>\n<frame move=\"d7\">Blue has a height-4 ladder. If Red just pushes, then Blue will connect to c5 which will then ladder to b9.</frame>\n<frame move=\"b7\">Instead, Red [[Ladder_handling#Defending|yields]], winning. I also give [[#the Final Move|more explanation regarding this move]].</frame>\n<frame contents=\"S area(e5,d5,b7,b8) f4 h1 area(g1,d1,d3,g3) c4 area(b4,a5,a7,b7) c7 b8 c8 area(c9,c11,a11)\">Blue resigns. b7 connects to the top via c6 or a6.</frame>\n",
+  "args": {
+   "size": "11x11",
+   "frame": "first"
+  }
+ },
+ {
+  "page": "Small test (full form)",
+  "tag": "hexboard",
+  "input": "\n<frame contents=\"S none:a1\" tomove=\"red\">A small test of the full form: groups, swap, removals, and numbering.</frame>\n<frame move=\"1:b2\">Red plays 1.</frame>\n<frame move=\"swap\">Blue swaps.</frame>\n<frame move=\"c3\"/>\n<frame move=\"{R a4 B d1}\">A group of two stones: no dot, no number.</frame>\n<frame move=\"0:d3\">Numbering off.</frame>\n<frame move=\"{E c3}\" contents=\"S red:c3\">c3 removed and shaded.</frame>\n<frame move=\"A:a1\"/>\n",
+  "args": {
+   "size": "4x4"
+  }
+ },
+ {
+  "page": "Flank (short form, floated right)",
+  "tag": "hexboard",
+  "input": "",
+  "args": {
+   "size": "6x12",
+   "edges": "none",
+   "coords": "none",
+   "float": "right",
+   "visible": "area(a6,d6,g5,k3,k1,i1,e3,d3,a4)",
+   "contents": "R A:a6 b6 c6 e5 f5 h4 j3 B:k3 R J:a4",
+   "moves": "B 1:a5 2:b4 3:b5 4:c4 5:d5 6:d6 7:c5 8:e3 9:e4 10:f3 11:g4 12:g5 13:f4 14:h2 15:i3 16:i4 17:h3 18:j1 19:j2 20:k1 21:k2",
+   "frame": "first"
+  }
+ }
+]

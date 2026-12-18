@@ -25,3 +25,14 @@ keys_test.js PAGE.html CASE_ID_A CASE_ID_B
     Test which board the keyboard shortcuts act on, with two boards
     of a page produced as for play_test.js. Each board needs at
     least two empty cells.
+
+frames_test.js PAGE.html CASE_ID
+    Test a diagram with a predefined move sequence: step through
+    its frames and compare what hexboard.js draws with each frame as
+    drawn by hexboard.php, then play off the main line and go back.
+    PAGE.html must be produced by render.php with --frames. The file
+    frames.json contains test cases, in the format of
+    extract_diagrams.py; e.g., with hexboard.js and hexboard.css in
+    foot.html:
+      php render.php ../hexboard.php frames.json --frames --foot=foot.html > f.html
+      node frames_test.js f.html d2
