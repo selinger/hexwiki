@@ -470,10 +470,10 @@
             return b;
         }
         this.buttons = {
-            first: button('first', icon('first'), 'Back to the start', Board.prototype.first),
-            prev: button('prev', icon('prev'), 'Back one move', Board.prototype.undo),
-            next: button('next', icon('next'), 'Forward one move', Board.prototype.redo),
-            last: button('last', icon('last'), 'Forward to the end', Board.prototype.last),
+            first: button('first', icon('first'), 'Back to the start (Home)', Board.prototype.first),
+            prev: button('prev', icon('prev'), 'Back one move (Left)', Board.prototype.undo),
+            next: button('next', icon('next'), 'Forward one move (Right)', Board.prototype.redo),
+            last: button('last', icon('last'), 'Forward to the end (End)', Board.prototype.last),
             color: button('color', '', 'Switch whose turn it is', Board.prototype.switchColor)
         };
         this.div.appendChild(bar);
@@ -550,7 +550,7 @@
         b.last.disabled = this.current === this.moves.length;
         b.color.innerHTML = stoneIcon(this.toMove);
         b.color.title = (this.toMove === RED ? 'Red' : 'Blue') +
-            ' to move. Click (or press c) to switch.';
+            ' to move. Click to switch (c).';
     };
 
     // ----------------------------------------------------------------------

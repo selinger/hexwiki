@@ -243,7 +243,7 @@ var assert = require('assert');
     });
     await button('prev');
     assert.strictEqual(await toMove(), (lastColor === 'r' ? 'Red' : 'Blue') +
-        ' to move. Click (or press c) to switch.', 'color of the next stone');
+        ' to move. Click to switch (c).', 'color of the next stone');
 
     // A new move after undo discards the undone moves.
     await click(cells[2]);
