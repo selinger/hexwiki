@@ -20,3 +20,8 @@ play_test.js PAGE.html CASE_ID [SCREENSHOT_DIR] [CELLS]
     Test playing on one board of a page produced by render.php
     (with hexboard.js and hexboard.css included via --foot). CELLS
     is a comma-separated list of 3 empty cells, e.g., a1,a2,a3.
+
+keys_test.js PAGE.html CASE_ID_A CASE_ID_B
+    Test which board the keyboard shortcuts act on, with two boards
+    of a page produced as for play_test.js. Each board needs at
+    least two empty cells.

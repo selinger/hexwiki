@@ -226,6 +226,12 @@ var assert = require('assert');
     var t1 = await toMove();
     await button('color');
     assert.notStrictEqual(await toMove(), t1, 'color switch');
+    // It only affects the next stone: after navigating, whose turn it
+    // is follows from the move list again.
+    await button('prev');
+    await button('next');
+    assert.strictEqual(await toMove(), t1, 'color follows the move list');
+    await button('color');
 
     // A new move after undo discards the undone moves.
     await button('prev');
