@@ -1229,14 +1229,15 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 //                       turn it is in the starting position.
 //   {contents}          Anything, in the syntax of "contents", e.g.,
 //                       {R a2 B a3} or {E a2}.
-//   swap                Swap pieces: replace the only stone on the
+//   [label:]swap        Swap pieces: replace the only stone on the
 //                       board by a stone of the other color on the
 //                       mirrored cell. The board must be square.
 //
 // A move with a numeric label, e.g., 5:a1, turns on automatic
-// numbering: the following moves are labelled 6, 7, ... A move
-// labelled 0, e.g., 0:a1, turns it off again. {contents} moves are
-// never numbered.
+// numbering: the stones of the following frames are labelled 6, 7,
+// ... (one number per frame, even for frames that are not numbered
+// themselves). A move labelled 0, e.g., 0:a1, turns it off again.
+// {contents} moves are never numbered.
 //
 // The "frame" attribute determines which frame is shown initially:
 // "first", "last" (the default), or a number (0 is the first frame).
@@ -1257,7 +1258,7 @@ class HexMoveState
     public $holdings, $shading, $labels;  // the current position
     public $next;            // the color of the next move, by alternation
     public $pending = NULL;  // the color given by R or B for the next move
-    public $counter = NULL;  // the next automatic move number, or NULL
+    public $counter = NULL;  // the automatic number of this frame, or NULL
 }
 
 // Split a list of moves at spaces, except inside brackets () or {}.
@@ -1299,38 +1300,6 @@ function hexboard_apply_moves($text, $st, $cols, $rows, $visible, $f)
             $st->pending = $tok == "R" ? Board::RED : Board::BLUE;
             continue;
         }
-        if ($tok == "swap") {
-            $stones = array ();
-            foreach ($visible->members() as $p) {
-                $h = $st->holdings->lookup($p);
-                if ($h == Board::RED || $h == Board::BLUE) {
-                    $stones[] = $p;
-                }
-            }
-            if (count($stones) != 1) {
-                Log::warning("swap: there must be exactly one stone on the board");
-                continue;
-            }
-            if ($rows != $cols) {
-                Log::warning("swap: the board must be square");
-                continue;
-            }
-            $p = $stones[0];
-            $q = new Point($p->y, $p->x);
-            $color = Board::otherPlayer($st->holdings->lookup($p));
-            $label = $st->labels->lookup($p);
-            $st->holdings->insert($p, Board::BLANK);
-            $st->labels->insert($p, "");
-            $st->holdings->insert($q, $color);
-            $st->labels->insert($q, $label);
-            if ($st->counter !== NULL) {
-                $st->counter++;
-            }
-            $st->pending = NULL;
-            $st->next = Board::otherPlayer($color);
-            $placed[] = array ($q, $color);
-            continue;
-        }
         if ($tok[0] == "{") {
             if (substr($tok, -1) != "}") {
                 Log::warning("Missing } in move: {$tok}");
@@ -1355,20 +1324,47 @@ function hexboard_apply_moves($text, $st, $cols, $rows, $visible, $f)
             $st->pending = NULL;
             continue;
         }
-        $color = $st->pending !== NULL ? $st->pending : $st->next;
-        $st->pending = NULL;
         $cells = hexboard_extract_cell($tok);
         $label = hexboard_extract_label($tok);
+        // The label: explicit, or the automatic number, if any. A
+        // numeric label sets the automatic number.
         if (strpos($tok, ":") !== false) {
             if (is_int($label)) {
-                $st->counter = $label > 0 ? $label + 1 : NULL;
-            } else if ($st->counter !== NULL) {
-                $st->counter++;
+                $st->counter = $label > 0 ? $label : NULL;
             }
         } else if ($st->counter !== NULL) {
             $label = $st->counter;
-            $st->counter++;
         }
+        if ($cells == "swap") {
+            $stones = array ();
+            foreach ($visible->members() as $p) {
+                $h = $st->holdings->lookup($p);
+                if ($h == Board::RED || $h == Board::BLUE) {
+                    $stones[] = $p;
+                }
+            }
+            if (count($stones) != 1) {
+                Log::warning("swap: there must be exactly one stone on the board");
+                continue;
+            }
+            if ($rows != $cols) {
+                Log::warning("swap: the board must be square");
+                continue;
+            }
+            $p = $stones[0];
+            $q = new Point($p->y, $p->x);
+            $color = Board::otherPlayer($st->holdings->lookup($p));
+            $st->holdings->insert($p, Board::BLANK);
+            $st->labels->insert($p, "");
+            $st->holdings->insert($q, $color);
+            $st->labels->insert($q, $label);
+            $st->pending = NULL;
+            $st->next = Board::otherPlayer($color);
+            $placed[] = array ($q, $color);
+            continue;
+        }
+        $color = $st->pending !== NULL ? $st->pending : $st->next;
+        $st->pending = NULL;
         $exp = new SetExpression($cells);
         $set = $exp->parse_set($cols, $rows);
         foreach ($set->members() as $p) {
@@ -1410,10 +1406,25 @@ function hexboard_frame_elements($input)
         foreach ($am as $a) {
             $attrs[strtolower($a[1])] = isset($a[3]) ? $a[3] : $a[2];
         }
-        $elements[] = array ($attrs, isset($m[3]) ? $m[3] : "");
+        $body = isset($m[3]) ? $m[3] : "";
+        if (preg_match('/<frame\b/', $body)) {
+            Log::warning("A diagram in a frame's comment cannot have frames of its own");
+            return array ();
+        }
+        $elements[] = array ($attrs, $body);
     }
-    if (trim(preg_replace($re, "", $input)) !== "") {
-        Log::warning("Text outside of <frame> elements is ignored");
+    $rest = trim(preg_replace($re, "", $input));
+    if (preg_match('/<hexboard\b/', $rest)) {
+        // MediaWiki ends the outer diagram at the inner diagram's
+        // </hexboard>, so the outer diagram's frames are cut short.
+        Log::warning("A diagram in a frame's comment cannot have frames of its own");
+        return array ();
+    }
+    if ($rest !== "") {
+        if (preg_match('/^.{40}/su', $rest, $m)) {
+            $rest = $m[0] . "...";
+        }
+        Log::warning("Text outside of &lt;frame&gt; elements is ignored: " . htmlspecialchars($rest));
     }
     return $elements;
 }
@@ -1437,7 +1448,7 @@ function hexboard_parse_frames($input, array $args, $board, Parser $parser, PPFr
         return;
     }
     if ($moves_arg !== NULL && count($elements) > 0) {
-        Log::warning("Use either moves or <frame> elements, not both; moves is ignored");
+        Log::warning("Use either moves or &lt;frame&gt; elements, not both; moves is ignored");
         $moves_arg = NULL;
     }
     $cols = $board->cols;
@@ -1465,6 +1476,9 @@ function hexboard_parse_frames($input, array $args, $board, Parser $parser, PPFr
             $prefix = "";
             hexboard_snapshot($f, $st);
             $frames[] = $f;
+            if ($st->counter !== NULL) {
+                $st->counter++;
+            }
         }
     } else {
         foreach ($elements as $el) {
@@ -1506,6 +1520,9 @@ function hexboard_parse_frames($input, array $args, $board, Parser $parser, PPFr
             }
             hexboard_snapshot($f, $st);
             $frames[] = $f;
+            if ($st->counter !== NULL) {
+                $st->counter++;
+            }
         }
     }
 
