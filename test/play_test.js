@@ -16,9 +16,6 @@ var assert = require('assert');
     await page.goto('file://' + path.resolve(file));
     // Room to scroll any board to the top of the window (see boardShot).
     await page.addStyleTag({content: 'body { padding-bottom: 3000px; }'});
-    // Most checks below use the toolbar mode where the toolbar is
-    // always visible; the 'active' mode is checked at the end.
-    await page.evaluate(function () { window.hexboardPanels = 'always'; });
     var box = page.locator('#' + caseId);
     var div = box.locator('div.hexboard');
     var svg = div.locator('svg').first();
@@ -38,6 +35,7 @@ var assert = require('assert');
         }, name);
     }
     async function click(name, modifiers) {
+        await svg.scrollIntoViewIfNeeded();
         var p = await cellXY(name);
         await page.mouse.move(p.x, p.y);
         if (modifiers) {
@@ -47,6 +45,13 @@ var assert = require('assert');
         if (modifiers) {
             await page.keyboard.up('Shift');
         }
+    }
+    // Return the page coordinates of a point in the board's corner,
+    // outside of the cells.
+    async function cornerXY() {
+        await svg.scrollIntoViewIfNeeded();
+        var q;
+        return {x: bb.x + 2, y: bb.y + 2};
     }
     async function stones() {
         return {
@@ -152,7 +157,8 @@ var assert = require('assert');
     // Keyboard: after clicking on the board, Left/Right undo/redo,
     // Home/End go to the original diagram/the last move.
     var bb = await svg.boundingBox();
-    await page.mouse.click(bb.x + 2, bb.y + 2);  // focus without playing
+    q = await cornerXY();
+    await page.mouse.click(q.x, q.y);  // focus without playing
     assert.deepStrictEqual(await stones(), s3, 'click outside cells');
     await page.keyboard.press('ArrowLeft');
     assert.deepStrictEqual(await stones(), s2, 'left arrow');
@@ -173,22 +179,29 @@ var assert = require('assert');
     await page.keyboard.press('Control+Shift+z');
     assert.deepStrictEqual(await stones(), s3, 'ctrl-shift-z');
 
-    // The "x" button hides the toolbar; it reappears on navigation.
-    await div.locator('button.hexboard-close').click();
-    await toolbarVisible(false, 'toolbar hidden');
-    assert.deepStrictEqual(await stones(), s3, 'hiding keeps the position');
+    // While the board has focus, its toolbar is visible even when the
+    // mouse is elsewhere. Esc removes the focus, which hides the
+    // toolbar; then the keys are ignored.
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(500);
+    await toolbarVisible(true, 'visible while focused, mouse elsewhere');
+    await shot('focused');
+    await page.keyboard.press('Escape');
+    await toolbarVisible(false, 'Esc hides the toolbar');
     await page.keyboard.press('ArrowLeft');
-    await toolbarVisible(true, 'toolbar reappears on navigation');
-    await div.locator('button.hexboard-close').click();
-    await page.keyboard.press('ArrowRight');
-    await page.mouse.move(0, 0);
-    await shot('closed-reopened');
+    assert.deepStrictEqual(await stones(), s3, 'keys ignored after Esc');
+    q = await cornerXY();
+    await page.mouse.click(q.x, q.y);  // focus the board again
 
     await page.mouse.click(1, 1);  // focus elsewhere
     await page.keyboard.press('ArrowLeft');
     assert.deepStrictEqual(await stones(), s3, 'keys ignored without focus');
 
-    // The color button switches whose turn it is.
+    // The color button switches whose turn it is. (Without focus, the
+    // toolbar only appears while the mouse is over the board.)
+    q = await cornerXY();
+    await page.mouse.move(q.x, q.y);
+    await toolbarVisible(true, 'visible on hover');
     var t1 = await toMove();
     await div.locator('button.hexboard-color').click();
     assert.notStrictEqual(await toMove(), t1, 'color switch');
@@ -200,22 +213,21 @@ var assert = require('assert');
     await page.mouse.move(0, 0);
     await shot('final');
 
-    // In 'active' mode, the toolbar is only visible while the mouse is
-    // over the board or the board has focus, and has no "x" button.
-    await page.evaluate(function () { window.hexboardPanels = 'active'; });
+    // The toolbar is only visible while the mouse is over the board
+    // or the board has focus.
     await page.mouse.click(1, 1);  // no focus, mouse elsewhere
     await page.mouse.move(2, 2);
     await toolbarVisible(false, 'active: hidden when inactive');
     p = await cellXY(cells[0]);
     await page.mouse.move(p.x, p.y);
     await toolbarVisible(true, 'active: visible on hover');
-    assert.ok(!(await div.locator('button.hexboard-close').isVisible()), 'active: no x button');
     var tb = await div.locator('button.hexboard-prev').boundingBox();
     await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2, {steps: 5});
     await toolbarVisible(true, 'active: visible while over the toolbar');
     await page.mouse.move(1, 1);
     await toolbarVisible(false, 'active: hidden after the mouse leaves');
-    await page.mouse.click(bb.x + 2, bb.y + 2);  // focus the board
+    q = await cornerXY();
+    await page.mouse.click(q.x, q.y);  // focus the board
     await page.mouse.move(1, 1);
     await page.waitForTimeout(500);
     await toolbarVisible(true, 'active: visible while focused');
