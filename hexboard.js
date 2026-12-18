@@ -551,7 +551,7 @@
     // Remove the user's moves, and go back to the frame where the user
     // left the main line.
     Board.prototype.mainLine = function () {
-        if (this.limit < this.frames.length) {
+        if (this.moves.length > 0) {
             var k = this.limit - 1;
             this.limit = this.frames.length;
             this.moves = [];
@@ -714,7 +714,7 @@
                 ' to move. Click to switch (c).';
         }
         if (b.main) {
-            b.main.disabled = this.limit === this.frames.length;
+            b.main.disabled = this.moves.length === 0;
         }
         if (this.counter) {
             this.counter.textContent = this.current + '/' + this.end();
