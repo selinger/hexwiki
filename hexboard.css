@@ -2,9 +2,33 @@
    user has played in it. */
 
 .hexboard-toolbar {
+    width: 0;               /* don't change the width of the board's container */
     margin: 0 0 0.5em 0;
+    white-space: nowrap;
     font-size: 12px;
     line-height: 1;
+    text-align: left;
+}
+
+.hexboard-toolbar-inner {
+    display: inline-block;
+}
+
+/* For inline boards, the toolbar is an overlay below the board. */
+.hexboard-toolbar-overlay {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin: 0;
+    z-index: 10;
+}
+
+.hexboard-toolbar-overlay .hexboard-toolbar-inner {
+    padding: 3px 0 3px 3px;
+    background: #fff;
+    border: 1px solid #c8ccd1;
+    border-radius: 3px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
 .hexboard-toolbar button {
@@ -28,6 +52,18 @@
     color: #aaa;
     background: #f8f9fa;
     cursor: default;
+}
+
+.hexboard-toolbar button.hexboard-close {
+    padding: 2px 3px;
+    font-size: 14px;
+    color: #72777d;
+    background: none;
+    border-color: transparent;
+}
+
+.hexboard-toolbar button.hexboard-close:hover {
+    color: #222;
 }
 
 .hexboard-toolbar button svg {

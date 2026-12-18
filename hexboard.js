@@ -7,8 +7,10 @@
 // buttons for going back to the original diagram, undo, redo, redo
 // all, and changing whose turn it is. Shift-click places a stone of
 // the other color. When the board has focus (after clicking on it),
-// the arrow keys undo and redo, and Home and End go to the original
-// diagram and to the last move.
+// the arrow keys (or Ctrl-Z and Ctrl-Y/Ctrl-Shift-Z) undo and redo,
+// and Home and End go to the original diagram and to the last move.
+// The toolbar can be hidden with its "x" button; it reappears on the
+// next move or navigation.
 //
 // Note: this file is loaded through ResourceLoader, which in
 // MediaWiki 1.23 only understands ES5. Do not use any newer
@@ -38,7 +40,7 @@
     var DOT_COLOR = 'white';
     // The hover ghost stone is a transparent stone. A transparent
     // pure blue looks purple, so the blue ghost uses a lighter blue.
-    var GHOST_OPACITY = 0.5;
+    var GHOST_OPACITY = 0.25;
     var GHOST_RED_COLOR = RED_COLOR;
     var GHOST_BLUE_COLOR = '#0a64ff';
 
@@ -361,6 +363,7 @@
         this.cells[move.idx] = EMPTY;
         this.toMove = move.toMove;
         this.redraw();
+        this.showToolbar();
     };
 
     Board.prototype.redo = function () {
@@ -372,6 +375,7 @@
         this.cells[move.idx] = move.color;
         this.toMove = other(move.color);
         this.redraw();
+        this.showToolbar();
     };
 
     // Go back to the original diagram. The moves can still be redone.
@@ -396,10 +400,23 @@
     // ----------------------------------------------------------------------
     // Toolbar.
 
+    // The toolbar is a zero-width block below the board, so that it
+    // does not change the width of the board's container (which
+    // matters for floating boards). Its contents are positioned
+    // horizontally by positionToolbar(). For inline boards, the
+    // toolbar is instead an overlay below the board, so that it does
+    // not change the layout of the line the board is in.
     Board.prototype.makeToolbar = function () {
         var self = this;
         var bar = document.createElement('div');
+        var inner = document.createElement('span');
         bar.className = 'hexboard-toolbar';
+        inner.className = 'hexboard-toolbar-inner';
+        bar.appendChild(inner);
+        if (window.getComputedStyle(this.div).display.indexOf('inline') === 0) {
+            bar.className += ' hexboard-toolbar-overlay';
+            this.div.style.position = 'relative';
+        }
         function button(action, html, title, fn) {
             var b = document.createElement('button');
             b.type = 'button';
@@ -409,7 +426,7 @@
             b.addEventListener('click', function () {
                 fn.call(self);
             });
-            bar.appendChild(b);
+            inner.appendChild(b);
             return b;
         }
         this.buttons = {
@@ -417,10 +434,71 @@
             prev: button('prev', icon('prev'), 'Undo', Board.prototype.undo),
             next: button('next', icon('next'), 'Redo', Board.prototype.redo),
             last: button('last', icon('last'), 'Redo all', Board.prototype.last),
-            color: button('color', '', 'Switch whose turn it is', Board.prototype.switchColor)
+            color: button('color', '', 'Switch whose turn it is', Board.prototype.switchColor),
+            close: button('close', '&times;', 'Hide these buttons', Board.prototype.hideToolbar)
         };
         this.div.appendChild(bar);
         this.toolbar = bar;
+        this.toolbarInner = inner;
+        this.updateToolbar();
+    };
+
+    Board.prototype.showToolbar = function () {
+        if (!this.toolbar) {
+            this.makeToolbar();
+        }
+        if (this.toolbar.style.display === 'none') {
+            this.toolbar.style.display = '';
+        }
+        this.positionToolbar();
+    };
+
+    Board.prototype.hideToolbar = function () {
+        this.toolbar.style.display = 'none';
+        // Keep the keyboard focus on the board.
+        this.div.focus();
+    };
+
+    // Center the toolbar under the bottom row of the board. If that
+    // would make it stick out on the left or right of the board, move
+    // it so it doesn't, if possible; otherwise, align it on the left.
+    Board.prototype.positionToolbar = function () {
+        var inner = this.toolbarInner;
+        var svgRect = this.svg.getBoundingClientRect();
+        var ctm = this.svg.getScreenCTM();
+        var width = inner.getBoundingClientRect().width;
+        var row, col, idx, lo, hi, x, offset;
+        if (!ctm) {
+            return;
+        }
+        // Find the bottom row containing visible cells.
+        for (row = this.rows - 1; row >= 0; row--) {
+            lo = -1;
+            hi = -1;
+            for (col = 0; col < this.cols; col++) {
+                idx = row * this.cols + col;
+                if (this.cells[idx] !== INVISIBLE) {
+                    if (lo < 0) {
+                        lo = idx;
+                    }
+                    hi = idx;
+                }
+            }
+            if (lo >= 0) {
+                break;
+            }
+        }
+        if (lo < 0) {
+            return;
+        }
+        // Its center, in pixels from the left of the board.
+        x = (this.center(lo).x + this.center(hi).x) / 2;
+        x = x * ctm.a + ctm.e - svgRect.left;
+        offset = Math.min(x - width / 2, svgRect.width - width);
+        offset = Math.max(offset, 0);
+        // Position relative to the board, not the toolbar's container.
+        offset += svgRect.left - this.toolbar.getBoundingClientRect().left;
+        inner.style.marginLeft = Math.round(offset) + 'px';
     };
 
     Board.prototype.updateToolbar = function () {
@@ -526,9 +604,6 @@
         }
         event.preventDefault();
         board.clearHover();
-        if (!board.toolbar) {
-            board.makeToolbar();
-        }
         board.play(idx, event.shiftKey);
     }
 
@@ -551,8 +626,22 @@
     // Keyboard navigation, when the board (or one of its toolbar
     // buttons) has focus.
     function onKeyDown(event) {
-        var fn = KEYS[event.key];
-        if (!fn || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        var fn, key;
+        if (event.altKey) {
+            return;
+        } else if (event.ctrlKey || event.metaKey) {
+            // Undo and redo with Ctrl (or Cmd on a Mac): Ctrl-Z
+            // undoes, Ctrl-Y and Ctrl-Shift-Z redo.
+            key = (event.key || '').toLowerCase();
+            if (key === 'z') {
+                fn = event.shiftKey ? Board.prototype.redo : Board.prototype.undo;
+            } else if (key === 'y') {
+                fn = Board.prototype.redo;
+            }
+        } else if (!event.shiftKey) {
+            fn = KEYS[event.key];
+        }
+        if (!fn) {
             return;
         }
         var el = document.activeElement;
