@@ -14,6 +14,8 @@ var assert = require('assert');
     var browser = await playwright.chromium.launch();
     var page = await browser.newPage({deviceScaleFactor: 2});
     await page.goto('file://' + path.resolve(file));
+    // Room to scroll any board to the top of the window (see boardShot).
+    await page.addStyleTag({content: 'body { padding-bottom: 3000px; }'});
     var box = page.locator('#' + caseId);
     var div = box.locator('div.hexboard');
     var svg = div.locator('svg').first();
@@ -60,8 +62,29 @@ var assert = require('assert');
     }
 
     var cells = process.argv[5] ? process.argv[5].split(',') : ['d3', 'e3', 'c3'];
+    // Screenshots are taken at the same scroll position, as the
+    // rendering of the board's blurred shadow depends slightly on it,
+    // and with the toolbar hidden, as an overlay toolbar (for inline
+    // boards) slightly changes the antialiasing of nearby lines.
+    async function boardShot() {
+        await box.evaluate(function (el) {
+            el.scrollIntoView();
+            var bar = el.querySelector('.hexboard-toolbar');
+            if (bar) {
+                bar.style.display = 'none';
+            }
+        });
+        var png = await svg.screenshot();
+        await box.evaluate(function (el) {
+            var bar = el.querySelector('.hexboard-toolbar');
+            if (bar) {
+                bar.style.display = '';
+            }
+        });
+        return png;
+    }
     await page.mouse.move(0, 0);
-    var pristine = await svg.screenshot();
+    var pristine = await boardShot();
     var s0 = await stones();
     assert.strictEqual(await div.locator('.hexboard-toolbar').count(), 0, 'no toolbar before play');
 
@@ -107,7 +130,7 @@ var assert = require('assert');
     var s4 = await stones();
     assert.deepStrictEqual([s4.red, s4.blue, s4.dots], [s0.red, s0.blue, 0], 'first');
     await page.mouse.move(0, 0);
-    assert.ok((await svg.screenshot()).equals(pristine), 'back to original is pixel-identical');
+    assert.ok((await boardShot()).equals(pristine), 'back to original is pixel-identical');
     assert.ok(await div.locator('button.hexboard-prev').isDisabled(), 'undo disabled');
     await div.locator('button.hexboard-last').click();
     assert.deepStrictEqual(await stones(), s3, 'redo all');
@@ -128,6 +151,26 @@ var assert = require('assert');
     await div.locator('button.hexboard-prev').click();
     await page.keyboard.press('ArrowRight');
     assert.deepStrictEqual(await stones(), s3, 'keys work after clicking a button');
+    await page.keyboard.press('Control+z');
+    assert.deepStrictEqual(await stones(), s2, 'ctrl-z');
+    await page.keyboard.press('Control+y');
+    assert.deepStrictEqual(await stones(), s3, 'ctrl-y');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+Shift+z');
+    assert.deepStrictEqual(await stones(), s3, 'ctrl-shift-z');
+
+    // The "x" button hides the toolbar; it reappears on navigation.
+    var bar = div.locator('.hexboard-toolbar-inner');
+    await div.locator('button.hexboard-close').click();
+    assert.ok(!(await bar.isVisible()), 'toolbar hidden');
+    assert.deepStrictEqual(await stones(), s3, 'hiding keeps the position');
+    await page.keyboard.press('ArrowLeft');
+    assert.ok(await bar.isVisible(), 'toolbar reappears on navigation');
+    await div.locator('button.hexboard-close').click();
+    await page.keyboard.press('ArrowRight');
+    await page.mouse.move(0, 0);
+    await shot('closed-reopened');
+
     await page.mouse.click(1, 1);  // focus elsewhere
     await page.keyboard.press('ArrowLeft');
     assert.deepStrictEqual(await stones(), s3, 'keys ignored without focus');
