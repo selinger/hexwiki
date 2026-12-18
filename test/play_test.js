@@ -234,6 +234,21 @@ var assert = require('assert');
     await page.mouse.click(1, 1);
     await toolbarVisible(false, 'active: hidden after losing focus');
 
+    // Esc hides the toolbar even while the mouse is over the board,
+    // until the mouse leaves the board and comes back.
+    p = await cellXY(cells[0]);
+    await page.mouse.click(p.x, p.y);
+    await toolbarVisible(true, 'Esc: visible after clicking');
+    await page.keyboard.press('Escape');
+    await toolbarVisible(false, 'Esc: hidden with the mouse over the board');
+    await page.mouse.move(p.x + 10, p.y + 3, {steps: 3});
+    await page.waitForTimeout(400);
+    await toolbarVisible(false, 'Esc: still hidden after moving the mouse');
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(100);
+    await page.mouse.move(p.x, p.y);
+    await toolbarVisible(true, 'Esc: visible after leaving and coming back');
+
     await browser.close();
     console.log('play_test: all checks passed for ' + caseId);
 })().catch(function (e) {

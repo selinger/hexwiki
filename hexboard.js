@@ -18,7 +18,9 @@
 // boards passing under the mouse don't flash their toolbars). Moving
 // the mouse away from all boards shows the toolbar of the board with
 // the keyboard focus, if any. Using the keyboard shows the toolbar of
-// the board with the keyboard focus.
+// the board with the keyboard focus. Esc hides the toolbar until the
+// mouse moves to another board or off the boards, or the user clicks
+// on a board.
 //
 // Note: this file is loaded through ResourceLoader, which in
 // MediaWiki 1.23 only understands ES5. Do not use any newer
@@ -588,6 +590,7 @@
     var mouseDiv = null;   // the board container the mouse is in, if any
     var mouseBoard = null; // the board the mouse has been over long enough
     var ownerTimer = null;
+    var dismissed = false; // Esc hid the toolbar; keep it hidden for now
 
     function setOwner(board) {
         if (board === owner) {
@@ -621,6 +624,9 @@
             return;
         }
         mouseDiv = div;
+        // After Esc, the toolbar stays hidden until the mouse moves to
+        // a different board, or off the boards.
+        dismissed = false;
         clearTimeout(ownerTimer);
         if (div) {
             board = div.hexboard;
@@ -669,7 +675,7 @@
     // moved.
     function onFocusChange() {
         setTimeout(function () {
-            if (!mouseBoard) {
+            if (!mouseBoard && !dismissed) {
                 setOwner(focusedBoard());
             }
         }, 0);
@@ -686,6 +692,7 @@
         board.div.focus();
         if (board.toolbar) {
             clearTimeout(ownerTimer);
+            dismissed = false;
             mouseBoard = board;
             setOwner(board);
         }
@@ -720,14 +727,20 @@
         var fn, key;
         var el = document.activeElement;
         var div = el && el.closest ? el.closest('div.hexboard[data-hexboard]') : null;
+        if ((event.key === 'Escape' || event.key === 'Esc') && (owner || div)) {
+            // Remove the focus from the board, and hide the toolbar.
+            if (div) {
+                el.blur();
+            }
+            clearTimeout(ownerTimer);
+            setOwner(null);
+            dismissed = true;
+            return;
+        }
         if (!div || !div.hexboard) {
             return;
         }
         if (event.altKey) {
-            return;
-        } else if (event.key === 'Escape' || event.key === 'Esc') {
-            // Remove the focus from the board.
-            el.blur();
             return;
         } else if (event.ctrlKey || event.metaKey) {
             // Undo and redo with Ctrl (or Cmd on a Mac): Ctrl-Z
@@ -749,6 +762,7 @@
         // Show the toolbar of the board the key acts on.
         if (div.hexboard.toolbar) {
             clearTimeout(ownerTimer);
+            dismissed = false;
             setOwner(div.hexboard);
         }
     }
