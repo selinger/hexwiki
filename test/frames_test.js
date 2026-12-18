@@ -117,6 +117,35 @@ var assert = require('assert');
     await page.keyboard.press('End');
     await compareFrame(end, 'end of the main line');
 
+    // Going back to the main line from an earlier frame stays in that
+    // frame.
+    if (m >= 2) {
+        await div.locator('button.hexboard-first').click();
+        for (k = 0; k < m; k++) {
+            await div.locator('button.hexboard-next').click();
+        }
+        await svg.scrollIntoViewIfNeeded();
+        var q = await div.evaluate(function (el) {
+            var b = el.hexboard;
+            var c = b.center(b.cells.indexOf('e'));
+            var pt = b.svg.createSVGPoint();
+            pt.x = c.x;
+            pt.y = c.y;
+            pt = pt.matrixTransform(b.svg.getScreenCTM());
+            return {x: pt.x, y: pt.y};
+        });
+        await page.mouse.click(q.x, q.y);
+        await page.mouse.move(1, 1);
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        assert.strictEqual(await counter(), (m - 2) + '/' + (m + 1), 'counter before main line');
+        await div.locator('button.hexboard-main').click();
+        assert.strictEqual(await counter(), (m - 2) + '/' + end, 'main line stays in the frame');
+        await compareFrame(m - 2, 'main line from an earlier frame');
+        await page.keyboard.press('End');
+    }
+
     // Playing after the last frame can also be undone with the main
     // line button.
     p = await div.evaluate(function (el) {

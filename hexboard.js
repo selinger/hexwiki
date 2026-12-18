@@ -548,11 +548,12 @@
         }
     };
 
-    // Remove the user's moves, and go back to the frame where the user
-    // left the main line.
+    // Remove the user's moves. If the current position is one of
+    // them, go back to the frame where the user left the main line;
+    // otherwise, stay in the current frame.
     Board.prototype.mainLine = function () {
         if (this.moves.length > 0) {
-            var k = this.limit - 1;
+            var k = Math.min(this.current, this.limit - 1);
             this.limit = this.frames.length;
             this.moves = [];
             this.go(k);
