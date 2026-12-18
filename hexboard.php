@@ -673,6 +673,10 @@ class Board
     public $play = true;    // can the user place stones on the board?
     public $tomove = NULL;  // RED, BLUE, or NULL (= determine automatically)
 
+    // Predefined move sequence:
+    public $frames = NULL;  // an array of HexFrame objects, or NULL
+    public $frame = 0;      // the index of the frame that is shown initially
+
     // Some accessor functions
     public function coords($key) {
         return G::lookup($this->coords, $key, Board::NONE);
@@ -1128,41 +1132,10 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     }        
 
     $contents_arg = G::lookup($args, "contents", "");
-    $contents_parts = explode_well_bracketed(" ", $contents_arg);
     $holdings = new PointMap(Board::BLANK);
     $shading = new PointMap(Board::SHADE_NONE);
     $labels = new PointMap("");
-    $value = Board::BLANK;
-
-    foreach ($contents_parts as $s) {
-        if ($s == "") {
-        } else if ($s == "R") {
-            $value = Board::RED;
-        } else if ($s == "B") {
-            $value = Board::BLUE;
-        } else if ($s == "E") {
-            $value = Board::BLANK;
-        } else if ($s == "S") {
-            $value = Board::SHADING;
-        } else if ($value == Board::SHADING) {
-            $cells = hexboard_extract_cell($s);
-            $shade = hexboard_extract_shade($s);
-            $exp = new SetExpression($cells);
-            $set = $exp->parse_set($cols, $rows);
-            foreach ($set->members() as $p) {
-                $shading->insert($p, $shade);
-            }
-        } else {
-            $cells = hexboard_extract_cell($s);
-            $label = hexboard_extract_label($s);
-            $exp = new SetExpression($cells);
-            $set = $exp->parse_set($cols, $rows);
-            foreach ($set->members() as $p) {
-                $holdings->insert($p, $value);
-                $labels->insert($p, $label);
-            }
-        }
-    }
+    hexboard_apply_contents($contents_arg, $cols, $rows, $holdings, $shading, $labels);
 
     $float_arg = G::lookup($args, "float", "");
     if ($float_arg == "left") {
@@ -1215,8 +1188,395 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         break;
     }
 
+    hexboard_parse_frames($input, $args, $board, $parser, $frame);
+
     $parser->getOutput()->addModules('ext.hexboard');
     return T_SVG::hexboard_make_board($board) . Log::get();
+}
+
+// ----------------------------------------------------------------------
+// * Predefined move sequences
+//
+// A diagram can contain a predefined sequence of frames, which the
+// reader can step through. Each frame is stacked on top of the
+// previous ones: it changes the board contents, but not its shape.
+// There are two ways to specify the frames.
+//
+// The short form is a "moves" attribute, listing one move per frame.
+// The diagram's "contents" are the first frame (the starting
+// position):
+//
+//   <hexboard size="5x5" contents="R c3" moves="B 1:b3 c2 {E c3 B c4}"/>
+//
+// The full form lists the frames in the body of the tag. Each frame
+// can have "contents" (in the same syntax as the diagram's "contents"
+// attribute), a "move", a "tomove" attribute, and a comment, in wiki
+// markup. The diagram's "contents", if any, are stacked under the
+// first frame, which is the starting position:
+//
+//   <hexboard size="5x5">
+//   <frame contents="R c3">The starting position.</frame>
+//   <frame move="B 1:b3">A comment on move 1.</frame>
+//   <frame move="c2"/>
+//   </hexboard>
+//
+// The syntax of moves, which is used by "moves" and by the "move"
+// attribute of frames, is:
+//
+//   [R|B] [label:]set   A stone of the given color on each cell of
+//                       the set (usually one cell). Without R or B,
+//                       the colors alternate, starting with whose
+//                       turn it is in the starting position.
+//   {contents}          Anything, in the syntax of "contents", e.g.,
+//                       {R a2 B a3} or {E a2}.
+//   swap                Swap pieces: replace the only stone on the
+//                       board by a stone of the other color on the
+//                       mirrored cell. The board must be square.
+//
+// A move with a numeric label, e.g., 5:a1, turns on automatic
+// numbering: the following moves are labelled 6, 7, ... A move
+// labelled 0, e.g., 0:a1, turns it off again. {contents} moves are
+// never numbered.
+//
+// The "frame" attribute determines which frame is shown initially:
+// "first", "last" (the default), or a number (0 is the first frame).
+
+class HexFrame
+{
+    public $holdings, $shading, $labels;  // the position (PointMaps)
+    public $dot = NULL;       // the stone placed by this frame, if exactly one
+    public $movecolor = NULL; // the color of this frame's (first) stone, if any
+    public $next;             // whose turn it is after this frame
+    public $tomove = NULL;    // whose turn it is in this frame (see below)
+    public $comment = NULL;   // the comment, in HTML, or NULL
+}
+
+// The state while reading moves.
+class HexMoveState
+{
+    public $holdings, $shading, $labels;  // the current position
+    public $next;            // the color of the next move, by alternation
+    public $pending = NULL;  // the color given by R or B for the next move
+    public $counter = NULL;  // the next automatic move number, or NULL
+}
+
+// Split a list of moves at spaces, except inside brackets () or {}.
+function hexboard_explode_moves($s)
+{
+    $out = array ();
+    $cur = "";
+    $nested = 0;
+    $len = strlen($s);
+    for ($i = 0; $i < $len; $i++) {
+        $c = $s[$i];
+        if ($nested == 0 && ctype_space($c)) {
+            if ($cur !== "") {
+                $out[] = $cur;
+                $cur = "";
+            }
+            continue;
+        }
+        if ($c === "(" || $c === "{") {
+            $nested++;
+        } else if (($c === ")" || $c === "}") && $nested > 0) {
+            $nested--;
+        }
+        $cur .= $c;
+    }
+    if ($cur !== "") {
+        $out[] = $cur;
+    }
+    return $out;
+}
+
+// Apply a list of moves to the state $st, and record the stones placed
+// in the frame $f.
+function hexboard_apply_moves($text, $st, $cols, $rows, $visible, $f)
+{
+    $placed = array ();  // pairs (point, color)
+    foreach (hexboard_explode_moves($text) as $tok) {
+        if ($tok == "R" || $tok == "B") {
+            $st->pending = $tok == "R" ? Board::RED : Board::BLUE;
+            continue;
+        }
+        if ($tok == "swap") {
+            $stones = array ();
+            foreach ($visible->members() as $p) {
+                $h = $st->holdings->lookup($p);
+                if ($h == Board::RED || $h == Board::BLUE) {
+                    $stones[] = $p;
+                }
+            }
+            if (count($stones) != 1) {
+                Log::warning("swap: there must be exactly one stone on the board");
+                continue;
+            }
+            if ($rows != $cols) {
+                Log::warning("swap: the board must be square");
+                continue;
+            }
+            $p = $stones[0];
+            $q = new Point($p->y, $p->x);
+            $color = Board::otherPlayer($st->holdings->lookup($p));
+            $label = $st->labels->lookup($p);
+            $st->holdings->insert($p, Board::BLANK);
+            $st->labels->insert($p, "");
+            $st->holdings->insert($q, $color);
+            $st->labels->insert($q, $label);
+            if ($st->counter !== NULL) {
+                $st->counter++;
+            }
+            $st->pending = NULL;
+            $st->next = Board::otherPlayer($color);
+            $placed[] = array ($q, $color);
+            continue;
+        }
+        if ($tok[0] == "{") {
+            if (substr($tok, -1) != "}") {
+                Log::warning("Missing } in move: {$tok}");
+                continue;
+            }
+            $inner = preg_replace('/\s+/', ' ', trim(substr($tok, 1, -1)));
+            $before = clone $st->holdings;
+            hexboard_apply_contents($inner, $cols, $rows, $st->holdings, $st->shading, $st->labels);
+            // If this added exactly one stone, it counts as that
+            // stone's move.
+            $added = array ();
+            foreach ($visible->members() as $p) {
+                $h = $st->holdings->lookup($p);
+                if (($h == Board::RED || $h == Board::BLUE) && $h != $before->lookup($p)) {
+                    $added[] = array ($p, $h);
+                }
+            }
+            if (count($added) == 1) {
+                $st->next = Board::otherPlayer($added[0][1]);
+            }
+            $placed = array_merge($placed, $added);
+            $st->pending = NULL;
+            continue;
+        }
+        $color = $st->pending !== NULL ? $st->pending : $st->next;
+        $st->pending = NULL;
+        $cells = hexboard_extract_cell($tok);
+        $label = hexboard_extract_label($tok);
+        if (strpos($tok, ":") !== false) {
+            if (is_int($label)) {
+                $st->counter = $label > 0 ? $label + 1 : NULL;
+            } else if ($st->counter !== NULL) {
+                $st->counter++;
+            }
+        } else if ($st->counter !== NULL) {
+            $label = $st->counter;
+            $st->counter++;
+        }
+        $exp = new SetExpression($cells);
+        $set = $exp->parse_set($cols, $rows);
+        foreach ($set->members() as $p) {
+            $st->holdings->insert($p, $color);
+            $st->labels->insert($p, $label);
+            $placed[] = array ($p, $color);
+        }
+        $st->next = Board::otherPlayer($color);
+    }
+    if (count($placed) == 1) {
+        $f->dot = $placed[0][0];
+    }
+    // The color of the frame's move, if its stones all have the same
+    // color (see "tomove" in hexboard_parse_frames()).
+    if (count($placed) > 0 && $f->movecolor === NULL) {
+        $f->movecolor = $placed[0][1];
+        foreach ($placed as $pc) {
+            if ($pc[1] != $f->movecolor) {
+                $f->movecolor = NULL;
+                break;
+            }
+        }
+    }
+}
+
+// Find the <frame> elements in the body of a <hexboard> tag. Return
+// an array of pairs (attributes, body).
+function hexboard_frame_elements($input)
+{
+    $elements = array ();
+    if ($input === NULL) {
+        return $elements;
+    }
+    $re = '/<frame\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)(\/>|>(.*?)<\/frame\s*>)/s';
+    preg_match_all($re, $input, $matches, PREG_SET_ORDER);
+    foreach ($matches as $m) {
+        $attrs = array ();
+        preg_match_all('/([a-zA-Z]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/', $m[1], $am, PREG_SET_ORDER);
+        foreach ($am as $a) {
+            $attrs[strtolower($a[1])] = isset($a[3]) ? $a[3] : $a[2];
+        }
+        $elements[] = array ($attrs, isset($m[3]) ? $m[3] : "");
+    }
+    if (trim(preg_replace($re, "", $input)) !== "") {
+        Log::warning("Text outside of <frame> elements is ignored");
+    }
+    return $elements;
+}
+
+// Record the current position as a frame.
+function hexboard_snapshot($f, $st)
+{
+    $f->holdings = clone $st->holdings;
+    $f->shading = clone $st->shading;
+    $f->labels = clone $st->labels;
+    $f->next = $st->next;
+}
+
+// Read the predefined move sequence, if any, and set up the board to
+// show the initial frame.
+function hexboard_parse_frames($input, array $args, $board, Parser $parser, PPFrame $ppframe)
+{
+    $moves_arg = G::lookup($args, "moves", NULL);
+    $elements = hexboard_frame_elements($input);
+    if ($moves_arg === NULL && count($elements) == 0) {
+        return;
+    }
+    if ($moves_arg !== NULL && count($elements) > 0) {
+        Log::warning("Use either moves or <frame> elements, not both; moves is ignored");
+        $moves_arg = NULL;
+    }
+    $cols = $board->cols;
+    $rows = $board->rows;
+    $visible = $board->visible;
+    $st = new HexMoveState;
+    $st->holdings = $board->holdings;
+    $st->shading = $board->shading;
+    $st->labels = $board->labels;
+    $st->next = $board->toMove();
+    $frames = array ();
+
+    if ($moves_arg !== NULL) {
+        $f = new HexFrame;
+        hexboard_snapshot($f, $st);
+        $frames[] = $f;
+        $prefix = "";
+        foreach (hexboard_explode_moves($moves_arg) as $tok) {
+            if ($tok == "R" || $tok == "B") {
+                $prefix .= "{$tok} ";
+                continue;
+            }
+            $f = new HexFrame;
+            hexboard_apply_moves($prefix . $tok, $st, $cols, $rows, $visible, $f);
+            $prefix = "";
+            hexboard_snapshot($f, $st);
+            $frames[] = $f;
+        }
+    } else {
+        foreach ($elements as $el) {
+            $attrs = $el[0];
+            $f = new HexFrame;
+            foreach ($attrs as $key => $value) {
+                switch ($key) {
+                case "contents":
+                    $value = preg_replace('/\s+/', ' ', $value);
+                    hexboard_apply_contents($value, $cols, $rows, $st->holdings, $st->shading, $st->labels);
+                    break;
+                case "move":
+                case "tomove":
+                    break;
+                default:
+                    Log::warning("Unknown frame attribute: {$key}");
+                    break;
+                }
+            }
+            if (isset($attrs["move"])) {
+                hexboard_apply_moves($attrs["move"], $st, $cols, $rows, $visible, $f);
+            }
+            if (isset($attrs["tomove"])) {
+                switch (trim($attrs["tomove"])) {
+                case "red":
+                    $f->tomove = $st->next = Board::RED;
+                    break;
+                case "blue":
+                    $f->tomove = $st->next = Board::BLUE;
+                    break;
+                default:
+                    Log::warning("Unknown value for tomove: {$attrs["tomove"]}");
+                    break;
+                }
+            }
+            $body = trim($el[1]);
+            if ($body !== "") {
+                $f->comment = $parser->recursiveTagParse($body, $ppframe);
+            }
+            hexboard_snapshot($f, $st);
+            $frames[] = $f;
+        }
+    }
+
+    // Whose turn it is in each frame: the color of the next frame's
+    // stone, if any, or else by alternation.
+    $n = count($frames);
+    for ($k = 0; $k < $n; $k++) {
+        if ($frames[$k]->tomove === NULL) {
+            if ($k + 1 < $n && $frames[$k + 1]->movecolor !== NULL) {
+                $frames[$k]->tomove = $frames[$k + 1]->movecolor;
+            } else {
+                $frames[$k]->tomove = $frames[$k]->next;
+            }
+        }
+    }
+
+    $frame_arg = trim(G::lookup($args, "frame", "last"));
+    if ($frame_arg == "first") {
+        $initial = 0;
+    } else if ($frame_arg == "last" || $frame_arg == "") {
+        $initial = $n - 1;
+    } else if (preg_match('/^[0-9]+$/', $frame_arg) && intval($frame_arg) < $n) {
+        $initial = intval($frame_arg);
+    } else {
+        Log::warning("Invalid frame: {$frame_arg}");
+        $initial = $n - 1;
+    }
+
+    $board->frames = $frames;
+    $board->frame = $initial;
+    $board->holdings = $frames[$initial]->holdings;
+    $board->shading = $frames[$initial]->shading;
+    $board->labels = $frames[$initial]->labels;
+}
+
+// Apply a "contents" string to the board contents ($holdings,
+// $shading, $labels), on top of what is already there.
+function hexboard_apply_contents($contents_arg, $cols, $rows, $holdings, $shading, $labels)
+{
+    $contents_parts = explode_well_bracketed(" ", $contents_arg);
+    $value = Board::BLANK;
+
+    foreach ($contents_parts as $s) {
+        if ($s == "") {
+        } else if ($s == "R") {
+            $value = Board::RED;
+        } else if ($s == "B") {
+            $value = Board::BLUE;
+        } else if ($s == "E") {
+            $value = Board::BLANK;
+        } else if ($s == "S") {
+            $value = Board::SHADING;
+        } else if ($value == Board::SHADING) {
+            $cells = hexboard_extract_cell($s);
+            $shade = hexboard_extract_shade($s);
+            $exp = new SetExpression($cells);
+            $set = $exp->parse_set($cols, $rows);
+            foreach ($set->members() as $p) {
+                $shading->insert($p, $shade);
+            }
+        } else {
+            $cells = hexboard_extract_cell($s);
+            $label = hexboard_extract_label($s);
+            $exp = new SetExpression($cells);
+            $set = $exp->parse_set($cols, $rows);
+            foreach ($set->members() as $p) {
+                $holdings->insert($p, $value);
+                $labels->insert($p, $label);
+            }
+        }
+    }
 }
 
 // Similar to explode(), but $c will not be treated as a delimiter if
@@ -1963,6 +2323,13 @@ class T_SVG {
         return "<path transform=\"translate({$this->x},{$this->y}) rotate({$angle})\" fill=\"none\" stroke-linecap=\"butt\" stroke-width=\"$width\" stroke=\"$color\" d=\"M{$x1},{$y}L0,{$y1}L{$x2},{$y}M0,{$y1}L0,{$y2}\"/>";
     }
     
+    // The last move marker. Mirrors drawDot() in hexboard.js.
+    public function draw_dot($row, $col)
+    {
+        $this->ij_to_xy($row, $col);
+        return "<circle class=\"hexboard-lastmove\" cx=\"$this->x\" cy=\"$this->y\" r=\"12\" fill=\"white\" stroke=\"none\"/>";
+    }
+
     public function draw_shade($row, $col, $shade)
     {
         $this->ij_to_xy($row, $col);
@@ -2076,11 +2443,79 @@ class T_SVG {
     // cell, in row-major order: "." for invisible, "e" for empty, "r"
     // for red, and "b" for blue. Labels are indexed by the position
     // of the cell in this string.
+    //
+    // For a diagram with a predefined move sequence, "frames" lists the
+    // frames: the first one with "cells", "labels", and "shading" (a
+    // shade for each shaded cell: "g", "r", or "b"), and each of the
+    // others with only what changed ("" for a removed label or
+    // shade). Each frame also has "dot" (the cell of the stone it
+    // placed, or -1) and "tomove". "frame" is the frame shown
+    // initially, which is also described by "cells" and "labels".
     public function play_data()
     {
         $board = $this->board;
+        $pos = $this->encode_position($board->holdings, $board->labels, NULL);
+        $data = array (
+            "rows" => $this->hgt,
+            "cols" => $this->wid,
+            "x0" => $this->xorigin,
+            "y0" => $this->yorigin,
+            "cells" => $pos[0],
+            "labels" => (object)$pos[1],
+            "tomove" => $board->toMove() == Board::BLUE ? "b" : "r",
+        );
+        if (!$board->play) {
+            $data["noplay"] = true;
+        }
+        if ($board->frames !== NULL) {
+            $frames = array ();
+            $prev = NULL;
+            foreach ($board->frames as $f) {
+                $pos = $this->encode_position($f->holdings, $f->labels, $f->shading);
+                if ($prev === NULL) {
+                    $item = array (
+                        "cells" => $pos[0],
+                        "labels" => (object)$pos[1],
+                        "shading" => (object)$pos[2],
+                    );
+                } else {
+                    $cells = array ();
+                    $len = strlen($pos[0]);
+                    for ($i = 0; $i < $len; $i++) {
+                        if ($pos[0][$i] !== $prev[0][$i]) {
+                            $cells[(string)$i] = $pos[0][$i];
+                        }
+                    }
+                    $item = array (
+                        "cells" => (object)$cells,
+                        "labels" => (object)T_SVG::map_changes($prev[1], $pos[1]),
+                        "shading" => (object)T_SVG::map_changes($prev[2], $pos[2]),
+                    );
+                }
+                $item["dot"] = $f->dot === NULL ? -1 : $f->dot->y * $this->wid + $f->dot->x;
+                $item["tomove"] = $f->tomove == Board::BLUE ? "b" : "r";
+                $frames[] = $item;
+                $prev = $pos;
+            }
+            $data["frames"] = $frames;
+            $data["frame"] = $board->frame;
+        }
+        return json_encode($data);
+    }
+
+    // Encode a position for play_data(): return the cells as a
+    // string, and the labels and (if $shading is not NULL) the shades
+    // as arrays indexed by the position of the cell in the string.
+    private function encode_position($holdings, $labels, $shading)
+    {
         $cells = "";
-        $labels = array ();
+        $labelmap = array ();
+        $shademap = array ();
+        $codes = array (
+            Board::SHADE_GRAY => "g",
+            Board::SHADE_RED => "r",
+            Board::SHADE_BLUE => "b",
+        );
         for ($row = 0; $row < $this->hgt; $row++) {
             for ($col = 0; $col < $this->wid; $col++) {
                 $p = new Point($col, $row);
@@ -2088,7 +2523,7 @@ class T_SVG {
                     $cells .= ".";
                     continue;
                 }
-                $piece = $board->holdings->lookup($p);
+                $piece = $holdings->lookup($p);
                 if ($piece == Board::RED) {
                     $cells .= "r";
                 } else if ($piece == Board::BLUE) {
@@ -2096,27 +2531,69 @@ class T_SVG {
                 } else {
                     $cells .= "e";
                 }
-                $label = $board->labels->lookup($p);
+                $label = $labels->lookup($p);
                 if (!($label === "" || $label === 0 || $label === "0")) {
-                    $labels[(string)($row * $this->wid + $col)] = (string)$label;
+                    $labelmap[(string)($row * $this->wid + $col)] = (string)$label;
+                }
+                if ($shading !== NULL) {
+                    $shade = $shading->lookup($p);
+                    if (isset($codes[$shade])) {
+                        $shademap[(string)($row * $this->wid + $col)] = $codes[$shade];
+                    }
                 }
             }
         }
-        $data = array (
-            "rows" => $this->hgt,
-            "cols" => $this->wid,
-            "x0" => $this->xorigin,
-            "y0" => $this->yorigin,
-            "cells" => $cells,
-            "labels" => (object)$labels,
-            "tomove" => $board->toMove() == Board::BLUE ? "b" : "r",
-        );
-        return json_encode($data);
+        return array ($cells, $labelmap, $shademap);
+    }
+
+    // The changes from the map $old to the map $new, with "" for
+    // removed keys.
+    private static function map_changes($old, $new)
+    {
+        $changes = array ();
+        foreach ($new as $k => $v) {
+            if (!isset($old[$k]) || $old[$k] !== $v) {
+                $changes[(string)$k] = $v;
+            }
+        }
+        foreach ($old as $k => $v) {
+            if (!isset($new[$k])) {
+                $changes[(string)$k] = "";
+            }
+        }
+        return $changes;
+    }
+
+    // The width of the diagram, as a CSS length.
+    public function width()
+    {
+        return "{$this->svg_wid}{$this->svg_unit_name}";
     }
 
     public function trailer()
     {
         return "</svg>";
+    }
+
+    // The comments of the frames, if any. They are all in the same
+    // place, so that the box is as tall as the longest one, and only
+    // the current one is visible.
+    static function comments($board, $width)
+    {
+        $any = false;
+        $text = array ();
+        foreach ($board->frames as $k => $f) {
+            if ($f->comment === NULL) {
+                continue;
+            }
+            $any = true;
+            $class = $k == $board->frame ? "hexboard-comment hexboard-comment-current" : "hexboard-comment";
+            $text[] = "<div class=\"{$class}\" data-frame=\"{$k}\">{$f->comment}</div>";
+        }
+        if (!$any) {
+            return "";
+        }
+        return "<div class=\"hexboard-comments\" style=\"width: {$width}\">" . implode("", $text) . "</div>";
     }
 
     static function hexboard_make_board($board)
@@ -2133,26 +2610,33 @@ class T_SVG {
         
         $svg = new T_SVG($board, "38px");
         
-        // Data needed by hexboard.js to make the board playable.
+        // Data needed by hexboard.js to make the board playable, or
+        // to step through its predefined move sequence.
         $data = "";
-        if ($board->play) {
+        $frames = $board->frames !== NULL;
+        if ($board->play || $frames) {
             $data = ' data-hexboard="' . htmlspecialchars($svg->play_data(), ENT_QUOTES) . '"';
         }
+        $class = $frames ? "hexboard hexboard-frames" : "hexboard";
 
         switch ($float) {
         case "left":
         case "right":
-            $output[] = '<div class="t' . $float . ' hexboard"' . $data . '>';
+            $output[] = '<div class="t' . $float . ' ' . $class . '"' . $data . '>';
             break;
         case "inline":
-            $output[] = '<div class="hexboard"' . $data . ' style="display: inline-block; vertical-align: middle">';
+            $output[] = '<div class="' . $class . '"' . $data . ' style="display: inline-block; vertical-align: middle">';
             break;
         default:
-            $output[] = '<div class="hexboard"' . $data . '>';
+            $output[] = '<div class="' . $class . '"' . $data . '>';
             break;
         }
         
         $output[] = $svg->header();
+        if ($frames) {
+            // hexboard.js redraws the shading in each frame.
+            $output[] = '<g class="hexboard-shading">';
+        }
         // Shading is drawn first, so that the stones and labels can
         // be grouped together; hexboard.js redraws this group when
         // the board is played.
@@ -2167,6 +2651,9 @@ class T_SVG {
                     $output[] = $svg->draw_shade($row, $col, $shade);
                 }
             }
+        }
+        if ($frames) {
+            $output[] = '</g>';
         }
         $output[] = '<g class="hexboard-pieces">';
         for ($row = 0; $row < $rows; $row++) {
@@ -2185,8 +2672,21 @@ class T_SVG {
                 }
             }
         }
+        if ($frames) {
+            // Mark the last move, unless the stone has a label.
+            $dot = $board->frames[$board->frame]->dot;
+            if ($dot !== NULL) {
+                $label = $labels->lookup($dot);
+                if ($label === "" || $label === 0 || $label === "0") {
+                    $output[] = $svg->draw_dot($dot->y, $dot->x);
+                }
+            }
+        }
         $output[] = '</g>';
         $output[] = $svg->trailer();
+        if ($frames) {
+            $output[] = T_SVG::comments($board, $svg->width());
+        }
         $output[] = "</div>";
         
         return implode("", $output);
