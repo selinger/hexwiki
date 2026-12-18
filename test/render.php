@@ -40,7 +40,7 @@ function file_opt($opts, $key) {
 }
 
 echo "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n";
-echo "<style>.case { margin: 0 0 1em 0; overflow: hidden; } .case h3 { font: bold 13px sans-serif; margin: 1em 0 0.2em 0; } pre { font-size: 11px; white-space: pre-wrap; color: #555; }</style>\n";
+echo "<style>.case { margin: 0 0 1em 0; display: flow-root; } .case h3 { font: bold 13px sans-serif; margin: 1em 0 0.2em 0; } pre { font-size: 11px; white-space: pre-wrap; color: #555; }</style>\n";
 echo file_opt($opts, "--head");
 echo "</head><body>\n";
 echo file_opt($opts, "--body");

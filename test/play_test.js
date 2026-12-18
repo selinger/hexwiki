@@ -16,6 +16,9 @@ var assert = require('assert');
     await page.goto('file://' + path.resolve(file));
     // Room to scroll any board to the top of the window (see boardShot).
     await page.addStyleTag({content: 'body { padding-bottom: 3000px; }'});
+    // Most checks below use the toolbar mode where the toolbar is
+    // always visible; the 'active' mode is checked at the end.
+    await page.evaluate(function () { window.hexboardPanels = 'always'; });
     var box = page.locator('#' + caseId);
     var div = box.locator('div.hexboard');
     var svg = div.locator('svg').first();
@@ -54,6 +57,17 @@ var assert = require('assert');
     }
     async function toMove() {
         return div.locator('button.hexboard-color').getAttribute('title');
+    }
+    // Wait until the toolbar is visible or hidden (it fades).
+    async function toolbarVisible(expected, message) {
+        var inner = div.locator('.hexboard-toolbar-inner');
+        for (var i = 0; i < 20; i++) {
+            if ((await inner.isVisible()) === expected) {
+                return;
+            }
+            await page.waitForTimeout(50);
+        }
+        assert.fail(message);
     }
     async function shot(name) {
         if (shotDir) {
@@ -160,12 +174,11 @@ var assert = require('assert');
     assert.deepStrictEqual(await stones(), s3, 'ctrl-shift-z');
 
     // The "x" button hides the toolbar; it reappears on navigation.
-    var bar = div.locator('.hexboard-toolbar-inner');
     await div.locator('button.hexboard-close').click();
-    assert.ok(!(await bar.isVisible()), 'toolbar hidden');
+    await toolbarVisible(false, 'toolbar hidden');
     assert.deepStrictEqual(await stones(), s3, 'hiding keeps the position');
     await page.keyboard.press('ArrowLeft');
-    assert.ok(await bar.isVisible(), 'toolbar reappears on navigation');
+    await toolbarVisible(true, 'toolbar reappears on navigation');
     await div.locator('button.hexboard-close').click();
     await page.keyboard.press('ArrowRight');
     await page.mouse.move(0, 0);
@@ -186,6 +199,28 @@ var assert = require('assert');
     assert.ok(await div.locator('button.hexboard-next').isDisabled(), 'redo discarded');
     await page.mouse.move(0, 0);
     await shot('final');
+
+    // In 'active' mode, the toolbar is only visible while the mouse is
+    // over the board or the board has focus, and has no "x" button.
+    await page.evaluate(function () { window.hexboardPanels = 'active'; });
+    await page.mouse.click(1, 1);  // no focus, mouse elsewhere
+    await page.mouse.move(2, 2);
+    await toolbarVisible(false, 'active: hidden when inactive');
+    p = await cellXY(cells[0]);
+    await page.mouse.move(p.x, p.y);
+    await toolbarVisible(true, 'active: visible on hover');
+    assert.ok(!(await div.locator('button.hexboard-close').isVisible()), 'active: no x button');
+    var tb = await div.locator('button.hexboard-prev').boundingBox();
+    await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2, {steps: 5});
+    await toolbarVisible(true, 'active: visible while over the toolbar');
+    await page.mouse.move(1, 1);
+    await toolbarVisible(false, 'active: hidden after the mouse leaves');
+    await page.mouse.click(bb.x + 2, bb.y + 2);  // focus the board
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(500);
+    await toolbarVisible(true, 'active: visible while focused');
+    await page.mouse.click(1, 1);
+    await toolbarVisible(false, 'active: hidden after losing focus');
 
     await browser.close();
     console.log('play_test: all checks passed for ' + caseId);
