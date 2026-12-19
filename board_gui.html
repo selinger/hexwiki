@@ -98,6 +98,27 @@ button.small {
 #preview .sample {
     color: #999;
 }
+.popup-anchor {
+    position: relative;
+}
+#dial {
+    position: absolute;
+    top: 1.8em;
+    left: -4em;
+    z-index: 10;
+    background: white;
+    border: 1px solid #999;
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    padding: 4px;
+}
+#dial svg {
+    display: block;
+    cursor: pointer;
+}
+#dial .choice:hover circle {
+    fill: #ffc21a;
+}
 #help {
     color: #555;
     font-size: 12px;
@@ -135,12 +156,8 @@ markup at the bottom can be copied into a wiki page.</p>
 <button class="tool" data-tool="move" title="Numbered moves, alternating colors (m)">Moves</button>
 <button class="tool" data-tool="label" title="Label (l)">Label</button>
 <input id="label" value="a" title="The label: a letter, a number, *, +, -, an arrow, or arrow(n)">
-<select id="symbol" title="Symbols">
-<option value="">…</option>
-<option>*</option><option>+</option><option>-</option>
-<option>↑</option><option>↗</option><option>→</option><option>↘</option>
-<option>↓</option><option>↙</option><option>←</option><option>↖</option>
-</select>
+<span class="popup-anchor"><button id="symbols" class="small" title="Symbols and arrows in 12 directions">Symbols ▾</button>
+<span id="dial" hidden></span></span>
 <label title="After each label, go on to the next letter or number"><input type="checkbox" id="increment" checked> next</label>
 <button class="tool" data-tool="shade" title="Shading (s)">Shade</button>
 <select id="shade">
@@ -2659,14 +2676,54 @@ if (typeof module !== 'undefined') {
     $('label').addEventListener('focus', function () {
         setTool('label');
     });
-    $('symbol').addEventListener('change', function () {
-        if (this.value) {
-            $('label').value = this.value;
-            this.value = '';
-            this.blur();
-            setTool('label');
+    // A dial with the 12 arrows, pointing outwards, and the symbols *,
+    // +, and - in the middle.
+    (function () {
+        var dial = $('dial');
+        var size = 180, c = size / 2, svg = svgElement('svg', {width: size, height: size});
+        function choice(x, y, label, draw) {
+            var g = svgElement('g', {'class': 'choice', transform: 'translate(' + x + ',' + y + ')'});
+            g.appendChild(svgElement('circle', {r: '15', fill: '#f2f2f2', stroke: '#bbb'}));
+            g.appendChild(draw);
+            g.addEventListener('click', function () {
+                $('label').value = H.labelText(label);
+                dial.hidden = true;
+                setTool('label');
+            });
+            var title = svgElement('title', {});
+            title.textContent = H.labelText(label);
+            g.appendChild(title);
+            svg.appendChild(g);
         }
-    });
+        var n, a, shape = {star: 'M0,-9L0,9M-7.8,-4.5L7.8,4.5M-7.8,4.5L7.8,-4.5', plus: 'M-9,0L9,0M0,-9L0,9', minus: 'M-9,0L9,0'};
+        for (n = 0; n < 12; n++) {
+            a = n * Math.PI / 6;
+            choice(c + 70 * Math.sin(a), c - 70 * Math.cos(a), 'arrow' + n, svgElement('path', {
+                d: 'M-7,-1L0,-9L7,-1M0,-9L0,9', fill: 'none', stroke: 'black', 'stroke-width': '2.5',
+                transform: 'rotate(' + (30 * n) + ')'
+            }));
+        }
+        ['star', 'plus', 'minus'].forEach(function (label, i) {
+            choice(c + (i - 1) * 36, c, label, svgElement('path', {
+                d: shape[label], fill: 'none', stroke: 'black', 'stroke-width': '2.5'
+            }));
+        });
+        dial.appendChild(svg);
+        $('symbols').addEventListener('click', function (evt) {
+            dial.hidden = !dial.hidden;
+            evt.stopPropagation();
+        });
+        document.addEventListener('click', function (evt) {
+            if (!dial.hidden && !dial.contains(evt.target)) {
+                dial.hidden = true;
+            }
+        });
+        document.addEventListener('keydown', function (evt) {
+            if (evt.key === 'Escape') {
+                dial.hidden = true;
+            }
+        });
+    }());
     $('shade').addEventListener('change', function () {
         this.blur();
         setTool('shade');
