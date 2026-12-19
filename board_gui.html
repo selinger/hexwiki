@@ -171,6 +171,7 @@ markup at the bottom can be copied into a wiki page.</p>
 <button id="copy-cells" title="Copy the selected cells (Ctrl+C)">Copy</button>
 <button id="cut-cells" title="Cut the selected cells (Ctrl+X)">Cut</button>
 <button id="paste-cells" title="Paste cells (Ctrl+V)">Paste</button>
+<button id="duplicate" title="Make a copy of the selected cells, to move into place (d)">Duplicate</button>
 </span>
 <span class="group">
 <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -243,8 +244,8 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>x</kbd> select, <kbd>Ctrl+Z</kbd> undo,
 <kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back.<br>
 Selecting: drag to select cells, with <kbd>Shift</kbd> to add to the selection; <kbd>Ctrl+A</kbd>
-selects all. Drag the selection, or use the arrow keys, to move it; drag with <kbd>Alt</kbd> to move a
-copy. Turn, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
+selects all. Drag the selection, or use the arrow keys, to move it; drag with <kbd>Ctrl</kbd> or
+<kbd>Alt</kbd> to move a copy, or press <kbd>d</kbd> (Duplicate) for a copy to move. Turn, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
 <kbd>Ctrl+X</kbd>, and <kbd>Ctrl+V</kbd> copy, cut, and paste, also into another diagram;
 <kbd>Delete</kbd> clears the selected cells. The selection floats above the board until you click
 elsewhere or press <kbd>Enter</kbd> or <kbd>Esc</kbd>.</p>
@@ -263,6 +264,9 @@ var HexDiagram = (function () {
     // ------------------------------------------------------------------
     // Cells and sets of cells.
 
+    // The largest board, as HEX_MAX_ROWS and HEX_MAX_COLUMNS in
+    // hexboard.php; change them together. Beyond z, columns are named
+    // aa..zz, aaa..zzz, and so on.
     var MAX_ROWS = 26;
     var MAX_COLS = 26;
 
@@ -2504,6 +2508,14 @@ if (typeof module !== 'undefined') {
         }
     }
 
+    // A floating copy of the selected cells, in their place.
+    function duplicate() {
+        drop();
+        if (lift(true)) {
+            refresh();
+        }
+    }
+
     function clearSelection() {
         drop();
         change(function (d) {
@@ -2954,8 +2966,13 @@ if (typeof module !== 'undefined') {
     // with Alt), and elsewhere to select cells.
     function selectDown(cell, evt) {
         var k = H.key(cell.x, cell.y);
+        // Alt-drag, or Ctrl-drag (Cmd on a Mac), moves a copy.
+        var copy = evt.altKey || evt.ctrlKey || evt.metaKey;
         if (selectedCells().has(k)) {
-            drag = {select: 'move', start: cell, copy: evt.altKey,
+            if (copy) {
+                drop();
+            }
+            drag = {select: 'move', start: cell, copy: copy,
                 dx: floating ? floating.dx : 0, dy: floating ? floating.dy : 0};
         } else {
             drop();
@@ -3155,6 +3172,7 @@ if (typeof module !== 'undefined') {
     $('copy-cells').addEventListener('click', copySelection);
     $('cut-cells').addEventListener('click', cutSelection);
     $('paste-cells').addEventListener('click', pasteCells);
+    $('duplicate').addEventListener('click', duplicate);
     $('clear').addEventListener('click', function () {
         if (hasSelection()) {
             clearSelection();
@@ -3248,6 +3266,10 @@ if (typeof module !== 'undefined') {
             if (arrows[k]) {
                 moveSelection(arrows[k][0], arrows[k][1]);
                 evt.preventDefault();
+                return;
+            }
+            if (k === 'd') {
+                duplicate();
                 return;
             }
             if (k === 'Delete' || k === 'Backspace') {
