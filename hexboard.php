@@ -117,15 +117,16 @@ class Log
     static function debug($string) {
         global $log_output;
         
-        $log_output[] = "DEBUG: " . $string . "<br>";
+        $log_output[] = "DEBUG: " . htmlspecialchars($string, ENT_QUOTES) . "<br>";
     }
     
     // Write a user warning. We use this for things like syntax errors in
-    // the Hex tags.
+    // the Hex tags. The message is plain text, which can contain text
+    // from the tag, so it is escaped here.
     static function warning($string) {
         global $log_output;
         
-        $log_output[] = "<font color=\"red\">WARNING: " . $string . "</font><br>";
+        $log_output[] = "<font color=\"red\">WARNING: " . htmlspecialchars($string, ENT_QUOTES) . "</font><br>";
     }
     
     // Retrieve log and warning messages.
@@ -1194,7 +1195,7 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         if (preg_match('/^[A-Za-z0-9_.-]+$/', $name_arg) && $name_arg != "above" && $name_arg != "below") {
             $board->name = $name_arg;
         } else {
-            Log::warning("Invalid name: " . htmlspecialchars($name_arg));
+            Log::warning("Invalid name: {$name_arg}");
         }
     }
 
@@ -1434,7 +1435,7 @@ function hexboard_frame_elements($input)
         if (preg_match('/^.{40}/su', $rest, $m)) {
             $rest = $m[0] . "...";
         }
-        Log::warning("Text outside of &lt;frame&gt; elements is ignored: " . htmlspecialchars($rest));
+        Log::warning("Text outside of <frame> elements is ignored: " . $rest);
     }
     return $elements;
 }
@@ -1458,7 +1459,7 @@ function hexboard_parse_frames($input, array $args, $board, Parser $parser, PPFr
         return;
     }
     if ($moves_arg !== NULL && count($elements) > 0) {
-        Log::warning("Use either moves or &lt;frame&gt; elements, not both; moves is ignored");
+        Log::warning("Use either moves or <frame> elements, not both; moves is ignored");
         $moves_arg = NULL;
     }
     $cols = $board->cols;
