@@ -672,6 +672,7 @@ class Board
     // Interactivity:
     public $play = true;    // can the user place stones on the board?
     public $tomove = NULL;  // RED, BLUE, or NULL (= determine automatically)
+    public $name = NULL;    // a name, for {{cell}} and {{frame}} links
 
     // Predefined move sequence:
     public $frames = NULL;  // an array of HexFrame objects, or NULL
@@ -1186,6 +1187,15 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     default:
         Log::warning("Unknown value for tomove: {$tomove_arg}");
         break;
+    }
+
+    $name_arg = trim(G::lookup($args, "name", ""));
+    if ($name_arg != "") {
+        if (preg_match('/^[A-Za-z0-9_.-]+$/', $name_arg) && $name_arg != "above" && $name_arg != "below") {
+            $board->name = $name_arg;
+        } else {
+            Log::warning("Invalid name: " . htmlspecialchars($name_arg));
+        }
     }
 
     hexboard_parse_frames($input, $args, $board, $parser, $frame);
@@ -2627,12 +2637,13 @@ class T_SVG {
         
         $svg = new T_SVG($board, "38px");
         
-        // Data needed by hexboard.js to make the board playable, or
-        // to step through its predefined move sequence.
-        $data = "";
+        // Data needed by hexboard.js to make the board playable, to
+        // step through its predefined move sequence, or to highlight
+        // cells for {{cell}} links.
         $frames = $board->frames !== NULL;
-        if ($board->play || $frames) {
-            $data = ' data-hexboard="' . htmlspecialchars($svg->play_data(), ENT_QUOTES) . '"';
+        $data = ' data-hexboard="' . htmlspecialchars($svg->play_data(), ENT_QUOTES) . '"';
+        if ($board->name !== NULL) {
+            $data .= ' data-name="' . htmlspecialchars($board->name, ENT_QUOTES) . '"';
         }
         $class = $frames ? "hexboard hexboard-frames" : "hexboard";
 

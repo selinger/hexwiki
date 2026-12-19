@@ -132,3 +132,19 @@
         display: none;
     }
 }
+
+/* Links to cells and frames of a board, from the templates {{cell}}
+   and {{frame}}. */
+.hexboard-ref {
+    border-bottom: 1px dotted;
+    cursor: pointer;
+}
+.hexboard-ref:hover {
+    background: #fff0c0;
+}
+.hexboard-ref-none,
+.hexboard-ref-none:hover {
+    border-bottom: none;
+    cursor: auto;
+    background: none;
+}

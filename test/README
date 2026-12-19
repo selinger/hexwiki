@@ -36,3 +36,8 @@ frames_test.js PAGE.html CASE_ID
     foot.html:
       php render.php ../hexboard.php frames.json --frames --foot=foot.html > f.html
       node frames_test.js f.html d2
+
+refs_test.js PAGE.html
+    Test links to cells and frames ({{cell}} and {{frame}}). PAGE.html
+    must be produced by render.php from frames.json, without --frames,
+    with hexboard.js and hexboard.css included via --foot.

@@ -21,6 +21,9 @@
 // the toolbar until the mouse leaves the board and comes back, or the
 // user clicks on the board or uses a key on it.
 //
+// Links in the text of the page can highlight cells of a board, or go
+// to a frame of a predefined move sequence (see "Links" below).
+//
 // Note: this file is loaded through ResourceLoader, which in
 // MediaWiki 1.23 only understands ES5. Do not use any newer
 // JavaScript syntax (let, const, arrow functions, classes, template
@@ -560,6 +563,14 @@
         }
     };
 
+    // Go to the given frame of the main line, removing the user's
+    // moves, if any.
+    Board.prototype.goFrame = function (k) {
+        this.limit = this.frames.length;
+        this.moves = [];
+        this.go(Math.max(0, Math.min(k, this.frames.length - 1)));
+    };
+
     // A summary of the board's state, to see whether it has changed.
     Board.prototype.state = function () {
         return [this.current, this.limit, this.moves.length, this.toMove, !!this.toolbar].join();
@@ -574,6 +585,9 @@
     // Make it the given color's turn. This counts as playing in the
     // board, so the toolbar appears.
     Board.prototype.setColor = function (color) {
+        if (this.noplay) {
+            return;
+        }
         if (color !== this.toMove) {
             this.switchColor();
         }
@@ -958,11 +972,235 @@
             boardOf(divs[i]).showToolbar();
         }
     }
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initFrames);
-    } else {
-        initFrames();
+
+    // ----------------------------------------------------------------------
+    // Links. The templates {{cell}} and {{frame}} produce links of
+    // the form
+    //
+    //   <span class="hexboard-ref" data-cells="a3 a4" data-board="...">a3/a4</span>
+    //   <span class="hexboard-ref" data-frame="12" data-board="...">move 12</span>
+    //
+    // where data-board is "above" (the default, also if empty),
+    // "below", or the name of a board (its "name" attribute). A cell
+    // link highlights its cells while the mouse is over it; clicking
+    // it scrolls the board into view, if necessary, and highlights
+    // the cells for a moment (which is what touch screens get). A
+    // frame link goes to the given frame ("first", "last", or a
+    // number) of a diagram with a predefined move sequence. Links that
+    // refer to no suitable board are shown as plain text.
+    //
+    // The templates are wiki pages, Template:Cell and Template:Frame:
+    //
+    //   <span class="hexboard-ref" data-cells="{{{1}}}" data-board="{{{board|}}}">{{{2|{{{1}}}}}}</span>
+    //   <span class="hexboard-ref" data-frame="{{{1}}}" data-board="{{{board|}}}">{{{2|{{{1}}}}}}</span>
+
+    var HIGHLIGHT_FILL = '#ffc21a';
+    var HIGHLIGHT_OPACITY = 0.75;  // lets the shading show through a little
+    var HIGHLIGHT_STROKE = 'black';
+    var HIGHLIGHT_WIDTH = 10;
+    var HIGHLIGHT_TIME = 2500;     // after a click, in milliseconds
+
+    // Is the element inside a frame's comment that does not contain
+    // the link? Boards in other comments are skipped when looking for
+    // the board above or below a link.
+    function inOtherComment(el, link) {
+        var comment = el.parentNode && el.parentNode.closest ? el.parentNode.closest('.hexboard-comment') : null;
+        return comment !== null && !comment.contains(link);
     }
+
+    // Find the board a link refers to: the nearest suitable board
+    // above (or below) the link, or, for a name, the nearest board
+    // with that name above the link, or else the first one below it.
+    function refBoard(link) {
+        var where = link.getAttribute('data-board') || 'above';
+        var frame = link.hasAttribute('data-frame');
+        var divs = document.querySelectorAll('div.hexboard[data-hexboard]');
+        var above = null, below = null;
+        var i, div, name;
+        for (i = 0; i < divs.length; i++) {
+            div = divs[i];
+            if (where === 'above' || where === 'below') {
+                if (inOtherComment(div, link)) {
+                    continue;
+                }
+            } else {
+                name = div.getAttribute('data-name');
+                if (name !== where) {
+                    continue;
+                }
+            }
+            if (frame && div.className.indexOf('hexboard-frames') < 0) {
+                continue;
+            }
+            if (div.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING) {
+                above = div;
+            } else if (!below) {
+                below = div;
+            }
+        }
+        div = where === 'below' ? below : where === 'above' ? above : above || below;
+        return div ? boardOf(div) : null;
+    }
+
+    // Return the cell indices of a cell link, skipping cells that are
+    // not on the board.
+    function refCells(board, link) {
+        var names = (link.getAttribute('data-cells') || '').split(/[\s,]+/);
+        var result = [];
+        var i, m, col, row, idx;
+        for (i = 0; i < names.length; i++) {
+            m = /^([a-z])([0-9]+)$/.exec(names[i]);
+            if (!m) {
+                continue;
+            }
+            col = m[1].charCodeAt(0) - 97;
+            row = Number(m[2]) - 1;
+            if (col < board.cols && row >= 0 && row < board.rows) {
+                idx = row * board.cols + col;
+                if (board.cells[idx] !== INVISIBLE) {
+                    result.push(idx);
+                }
+            }
+        }
+        return result;
+    }
+
+    function hexPath(p) {
+        return 'M' + p.x + ',' + (p.y + 82) + ' l71,-41 v-82 l-71,-41 l-71,41 v82 z';
+    }
+
+    // The current highlight: {link, board, under, over, timer}, or null.
+    // The fill is drawn under the stones, and the outline on top.
+    var highlight = null;
+    var mouseLink = null;  // the link the mouse is over, if any
+
+    function showHighlight(link) {
+        if (highlight && highlight.link === link) {
+            return true;
+        }
+        clearHighlight();
+        var board = refBoard(link);
+        var cells = board ? refCells(board, link) : [];
+        if (cells.length === 0) {
+            return false;
+        }
+        var under = svgElement('g', {'class': 'hexboard-highlight', 'pointer-events': 'none'});
+        var over = svgElement('g', {'class': 'hexboard-highlight', 'pointer-events': 'none'});
+        var i, d;
+        for (i = 0; i < cells.length; i++) {
+            d = hexPath(board.center(cells[i]));
+            under.appendChild(svgElement('path', {
+                'd': d, 'fill': HIGHLIGHT_FILL, 'fill-opacity': HIGHLIGHT_OPACITY
+            }));
+            over.appendChild(svgElement('path', {
+                'd': d, 'fill': 'none', 'stroke': HIGHLIGHT_STROKE,
+                'stroke-width': HIGHLIGHT_WIDTH, 'stroke-linejoin': 'round'
+            }));
+        }
+        board.svg.insertBefore(under, board.pieces);
+        board.svg.appendChild(over);
+        highlight = {link: link, board: board, under: under, over: over, timer: null};
+        return true;
+    }
+
+    function clearHighlight() {
+        if (highlight) {
+            clearTimeout(highlight.timer);
+            highlight.under.parentNode.removeChild(highlight.under);
+            highlight.over.parentNode.removeChild(highlight.over);
+            highlight = null;
+        }
+    }
+
+    function refOf(target) {
+        return target && target.closest ? target.closest('.hexboard-ref') : null;
+    }
+
+    // Scroll the board into view, unless it is fully visible.
+    function reveal(board) {
+        var r = board.div.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > (window.innerHeight || document.documentElement.clientHeight)) {
+            board.div.scrollIntoView({behavior: 'smooth', block: 'center'});
+        }
+    }
+
+    document.addEventListener('mouseover', function (event) {
+        var link = refOf(event.target);
+        mouseLink = link;
+        if (link && link.hasAttribute('data-cells')) {
+            showHighlight(link);
+        }
+    });
+
+    document.addEventListener('mouseout', function (event) {
+        var link = refOf(event.target);
+        if (!link || link.contains(event.relatedTarget)) {
+            return;
+        }
+        mouseLink = null;
+        if (highlight && highlight.link === link && !highlight.timer) {
+            clearHighlight();
+        }
+    });
+
+    document.addEventListener('click', function (event) {
+        var link = refOf(event.target);
+        var board, k;
+        if (!link || event.button !== 0) {
+            return;
+        }
+        if (link.hasAttribute('data-cells')) {
+            if (showHighlight(link)) {
+                reveal(highlight.board);
+                clearTimeout(highlight.timer);
+                highlight.timer = setTimeout(function () {
+                    // Keep the highlight while the mouse is over the link.
+                    if (highlight && highlight.link === mouseLink) {
+                        highlight.timer = null;
+                    } else {
+                        clearHighlight();
+                    }
+                }, HIGHLIGHT_TIME);
+            }
+        } else if (link.hasAttribute('data-frame')) {
+            board = refBoard(link);
+            if (board) {
+                k = link.getAttribute('data-frame').trim();
+                k = k === 'first' ? 0 : k === 'last' ? board.frames.length - 1 : Number(k);
+                if (!isNaN(k)) {
+                    board.goFrame(k);
+                    reveal(board);
+                }
+            }
+        }
+    });
+
+    // Show links that refer to no suitable board as plain text.
+    function initRefs() {
+        var links = document.querySelectorAll('.hexboard-ref');
+        var i, link, board, ok;
+        for (i = 0; i < links.length; i++) {
+            link = links[i];
+            board = refBoard(link);
+            ok = board && (link.hasAttribute('data-frame') || refCells(board, link).length > 0);
+            if (!ok && link.className.indexOf('hexboard-ref-none') < 0) {
+                link.className += ' hexboard-ref-none';
+            }
+        }
+    }
+
+    function init() {
+        initFrames();
+        initRefs();
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+
+    // For testing: check links added after the page has loaded.
+    window.hexboardInitRefs = initRefs;
 
     // For testing: redraw a board from its data, without playing.
     window.hexboardRedraw = function (div) {
