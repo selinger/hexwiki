@@ -1,0 +1,101 @@
+== Playing in diagrams ==
+
+Readers can play in any diagram, for example to try out a line of play, an intrusion into a template, or a defense. Click on an empty cell to place a stone:
+
+<hexboard size="4x8"
+  visible="-(a1 a2 a3 b1 b2 c1 d1 h1)"
+  edges="bottom"
+  coords="none"
+  tomove="blue"
+  contents="R f1"
+  />
+
+This only changes what the reader sees, not the page. A diagram looks the same as before until someone plays in it.
+
+A few shortcuts that are not obvious: Shift-click places a stone of the other color. After clicking on a diagram, Ctrl-Z and Ctrl-Y (Cmd-Z and Cmd-Y on a Mac) go back and forward, and the r and b keys make it Red's or Blue's turn.
+
+Authors can control this with two attributes:
+
+* '''tomove''': "red" or "blue". Whose turn it is initially. Without this attribute, the diagram guesses, and the guess may be wrong. If it matters who moves first, specify it. For example, the diagram above uses tomove="blue":
+ <nowiki><hexboard size="4x8"
+   visible="-(a1 a2 a3 b1 b2 c1 d1 h1)"
+   edges="bottom"
+   coords="none"
+   tomove="blue"
+   contents="R f1"
+   /></nowiki>
+* '''play''': "on" (the default) or "off". With play="off", the diagram cannot be played in.
+
+
+== Move sequences ==
+
+A diagram can contain a predefined sequence of moves, which the reader can step through with the buttons below the board. The simplest way is the '''moves''' attribute. The diagram's '''contents''' are the starting position, and each move in '''moves''' is one step:
+
+ <nowiki><hexboard size="6x12"
+   edges="none"
+   coords="none"
+   visible="area(a6,d6,g5,k3,k1,i1,e3,d3,a4)"
+   contents="R A:a6 b6 c6 e5 f5 h4 j3 B:k3 R J:a4"
+   moves="B 1:a5 b4 b5 c4 d5 d6 c5 e3 e4 f3 g4 g5 f4 h2 i3 i4 h3 j1 j2 k1 k2"
+   /></nowiki>
+
+<hexboard size="6x12"
+  edges="none"
+  coords="none"
+  visible="area(a6,d6,g5,k3,k1,i1,e3,d3,a4)"
+  contents="R A:a6 b6 c6 e5 f5 h4 j3 B:k3 R J:a4"
+  moves="B 1:a5 b4 b5 c4 d5 d6 c5 e3 e4 f3 g4 g5 f4 h2 i3 i4 h3 j1 j2 k1 k2"
+  />
+
+Readers can still play in such a diagram. Doing so leaves the predefined sequence, and the button with the circular arrow takes back the reader's moves.
+
+Each move is one of the following:
+
+* A cell, such as ''a5''. The colors alternate, starting with whose turn it is in the starting position (see '''tomove''' above). To place a stone of a specific color, put R or B in front, as in ''B a5''. The color then continues to alternate from there.
+* A cell with a label, such as ''1:a5''. A numeric label turns on automatic numbering: in the example above, b4 is labelled 2, b5 is labelled 3, and so on. A move labelled 0, such as ''0:a5'', turns automatic numbering off again. The numbers count steps, so a step without a number still counts.
+* ''swap'', which swaps pieces: the only stone on the board is replaced by a stone of the other color on the mirrored cell. This only works on square boards. (Swapping sides needs no special notation.)
+* Anything in the syntax of '''contents''', in braces. For example, ''{R a2 B a3}'' places two stones in one step, ''{E a2}'' removes a stone, and ''{S red:a2}'' shades a cell.
+
+To add comments, list the steps as '''frame''' elements inside the diagram instead. Each frame is one step, and the text inside it is a comment, which may contain any wiki markup. The comment of the current step is shown below the board:
+
+ <nowiki><hexboard size="4x4" coords="show" frame="first">
+ <frame contents="R b2 c3" tomove="blue">Red's two stones form a [[bridge]].</frame>
+ <frame move="1:c2">If Blue intrudes at one of the two empty cells between them,</frame>
+ <frame move="b3">Red plays the other one and remains connected.</frame>
+ </hexboard></nowiki>
+
+<hexboard size="4x4" coords="show" frame="first">
+<frame contents="R b2 c3" tomove="blue">Red's two stones form a [[bridge]].</frame>
+<frame move="1:c2">If Blue intrudes at one of the two empty cells between them,</frame>
+<frame move="b3">Red plays the other one and remains connected.</frame>
+</hexboard>
+
+A frame can have the following attributes, all optional:
+
+* '''contents''': changes to the board, in the same syntax as the diagram's '''contents''' attribute. The first frame is the starting position. It usually has '''contents''' and no '''move'''.
+* '''move''': one move, in the syntax described above.
+* '''tomove''': whose turn it is after this frame, if it is not the obvious one.
+
+A comment can even contain another diagram, for example to show a template that the comment talks about. Such a diagram must be written in the form <nowiki><hexboard ... /></nowiki>, without a closing <nowiki></hexboard></nowiki> tag, and cannot have frames of its own.
+
+Comments are optional: a frame without a comment can be written as ''<nowiki><frame move="c2"/></nowiki>''. If no frame has a comment, no comment box is shown.
+
+The diagram's '''frame''' attribute determines which step is shown when the page is loaded: "first", "last" (the default), or a number, where 0 is the starting position. The steps are numbered as in the counter below the board. For example, the bridge diagram above uses frame="first", so that the comments can be read in order.
+
+== Links to cells and frames ==
+
+The text of a page can refer to cells of a diagram with the '''cell''' template. Moving the mouse over such a link highlights the cells in the diagram above it, and clicking on it scrolls the diagram into view, if necessary. For example:
+
+ <nowiki><hexboard size="5x5"
+   contents="B a1 E *:e1 R b2 E +:c2 B d2 R e2 B 1:b3 R c3 B d3 R e3 E +:b4 B c4 R a5 B b5 E *:d5"
+   /></nowiki>
+ <nowiki>Blue plays at {{cell|b3}}. This piece is connected to the left border by {{cell|a3 a4|a3/a4}}.</nowiki>
+
+<hexboard size="5x5"
+   contents="B a1 E *:e1 R b2 E +:c2 B d2 R e2 B 1:b3 R c3 B d3 R e3 E +:b4 B c4 R a5 B b5 E *:d5"
+   />
+Blue plays at {{cell|b3}}. This piece is connected to the left border by {{cell|a3 a4|a3/a4}}.
+
+The first argument is one or more cells, separated by spaces. The optional second argument is the text of the link; without it, the text is the first argument. The '''frame''' template works the same way, but goes to a step of a diagram with a [[#Move sequences|move sequence]]: <nowiki>{{frame|2|Red's reply}}</nowiki> goes to step 2, and "first" and "last" can be used as well. For example: go to {{frame|first|the start}} or to {{frame|2|Red's reply}} in the bridge diagram above.
+
+Both templates refer to the diagram above them by default. To refer to the diagram below, add <nowiki>board=below</nowiki>, as in <nowiki>{{cell|b3|board=below}}</nowiki>. To refer to any other diagram, give it a name with the '''name''' attribute, as in <nowiki><hexboard name="puzzle1" ... /></nowiki>, and add <nowiki>board=puzzle1</nowiki>. A link inside a frame's comment refers to its own diagram.
