@@ -50,6 +50,9 @@ button {
     font: inherit;
     padding: 0.1em 0.6em;
 }
+[hidden] {
+    display: none !important;
+}
 button.tool.active {
     background: #ffc21a;
     border-color: #a07800;
@@ -122,6 +125,36 @@ button.small {
 #help {
     color: #555;
     font-size: 12px;
+}
+#frame-pos {
+    min-width: 6.5em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+#move-number {
+    width: 3em;
+}
+/* As on the wiki (hexboard.css): only the comment of the frame shown
+   is visible. */
+#preview .hexboard-comments {
+    display: grid;
+    min-width: 20em;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 0.5em 0;
+    padding: 0.3em 0.6em;
+    border: 1px solid #c8ccd1;
+    border-radius: 3px;
+    background: #f8f9fa;
+    font-size: 90%;
+    line-height: 1.4;
+}
+#preview .hexboard-comment {
+    grid-area: 1 / 1;
+    visibility: hidden;
+}
+#preview .hexboard-comment-current {
+    visibility: visible;
 }
 kbd {
     font: 11px monospace;
@@ -224,6 +257,32 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <span class="group"><label>Name <input id="name" size="12"></label></span>
 </div>
 
+<div class="bar">
+<span class="group"><b>Frames</b>
+<button class="small" id="frame-first" title="First frame (Home)">⏮</button>
+<button class="small" id="frame-prev" title="Previous frame (Page Up)">◀</button>
+<span id="frame-pos"></span>
+<button class="small" id="frame-next" title="Next frame (Page Down)">▶</button>
+<button class="small" id="frame-last" title="Last frame (End)">⏭</button>
+<button id="frame-insert" title="Add a frame after this one, with the same position, to change (f)">New frame</button>
+<button id="frame-delete" title="Delete this frame; the frames after it keep their positions">Delete frame</button>
+</span>
+<span class="group" data-frames><label title="The frame that the wiki shows first">Shown first <select id="frame-initial"></select></label></span>
+<span class="group" data-frames><label title="The player to move in this frame, when the board is played on">To move here <select id="frame-tomove">
+<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
+</select></label></span>
+<span class="group"><b>Moves</b>
+<label title="Number the stones that the Moves tool places"><input type="checkbox" id="move-numbers" checked> numbered</label>
+<label title="The next move">next <input id="move-number" title="The number of the next move"></label>
+<select id="move-color" title="The color of the next move"><option value="red">red</option><option value="blue">blue</option></select>
+<label title="Each move goes into a new frame, after the current one"><input type="checkbox" id="move-frames"> new frame for each</label>
+<button id="renumber" title="Change the numbers of all numbered stones, in all frames, so that they start from a given number">Renumber…</button>
+</span>
+</div>
+<div class="row" data-frames>
+<textarea id="frame-comment" rows="3" placeholder="Comment for this frame (wiki text)"></textarea>
+</div>
+
 <div id="canvas"></div>
 <div id="status"></div>
 <div id="note"></div>
@@ -243,6 +302,9 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <p id="help">Keys: <kbd>r</kbd> red, <kbd>b</kbd> blue, <kbd>m</kbd> moves, <kbd>l</kbd> label,
 <kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>x</kbd> select, <kbd>Ctrl+Z</kbd> undo,
 <kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back.<br>
+Frames: <kbd>Page Up</kbd> and <kbd>Page Down</kbd> go to the previous and next frame, <kbd>Home</kbd>
+and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame. Changes to a frame carry over
+into the frames after it, up to the first one that changes the same cell.<br>
 Selecting: drag to select cells, with <kbd>Shift</kbd> to add to the selection; <kbd>Ctrl+A</kbd>
 selects all. Drag the selection, or use the arrow keys, to move it; drag with <kbd>Ctrl</kbd> or
 <kbd>Alt</kbd> to move a copy, or press <kbd>d</kbd> (Duplicate) for a copy to move. Turn, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
@@ -620,10 +682,12 @@ var HexDiagram = (function () {
         this.play = true;
         this.tomove = null;
         this.name = null;
-        // Attributes and body text that the editor does not handle
-        // (yet), such as frames, kept as they are.
+        // Attributes and body text that the editor does not handle,
+        // kept as they are.
         this.extra = {};
         this.body = '';
+        // A predefined move sequence (see parseFrames), or null.
+        this.frames = null;
     }
 
     function noLabel(label) {
@@ -828,14 +892,15 @@ var HexDiagram = (function () {
             }
         }
 
-        // Keep what the editor does not handle yet.
+        parseFrames(input, args, d, log);
+
+        // Keep what the editor does not handle.
         for (a in args) {
             if (args.hasOwnProperty(a) && ['size', 'visible', 'edges', 'coords', 'contents',
-                    'float', 'play', 'tomove', 'name'].indexOf(a) < 0) {
+                    'float', 'play', 'tomove', 'name', 'moves', 'frame'].indexOf(a) < 0) {
                 d.extra[a] = String(args[a]);
             }
         }
-        d.body = input || '';
         return {diagram: d, warnings: log};
     }
 
@@ -1072,6 +1137,308 @@ var HexDiagram = (function () {
     }
 
     // Parse one tag, as found by findTags().
+    // ------------------------------------------------------------------
+    // Predefined move sequences (frames), as hexboard_parse_frames() in
+    // hexboard.php.
+    //
+    // d.frames is {list, initial, current}. Each frame in list is a
+    // position {holdings, labels, shading} with a comment (wiki text,
+    // or null), and three things that the writer reproduces: tomove,
+    // the player to move in the frame (RED or BLUE, or null for the
+    // default); explicit, whether tomove is given in the markup or by
+    // the user; and dot, the cell of the stone marked as the last move
+    // (a key, null for none, or undefined for the default). initial is
+    // the frame shown first: 'first', 'last', or a number. current is
+    // the frame that is shown and edited: d.holdings, d.labels, and
+    // d.shading are its position, and take the place of list[current].
+
+    function newPosition(h, l, s) {
+        return {holdings: new Map(h), labels: new Map(l), shading: new Map(s)};
+    }
+
+    // hexboard_explode_moves().
+    function explodeMoves(s) {
+        var out = [], cur = '', nested = 0, i, c;
+        for (i = 0; i < s.length; i++) {
+            c = s[i];
+            if (nested === 0 && /[ \t\n\r\x0b\f]/.test(c)) {
+                if (cur !== '') {
+                    out.push(cur);
+                    cur = '';
+                }
+                continue;
+            }
+            if (c === '(' || c === '{') {
+                nested++;
+            } else if ((c === ')' || c === '}') && nested > 0) {
+                nested--;
+            }
+            cur += c;
+        }
+        if (cur !== '') {
+            out.push(cur);
+        }
+        return out;
+    }
+
+    function otherPlayer(p) {
+        return p === RED ? BLUE : RED;
+    }
+
+    // hexboard_apply_moves(): apply moves to the state st {holdings,
+    // labels, shading, next, pending, counter}, and record the stones
+    // placed in the frame f {dot, movecolor}.
+    function applyMoves(text, st, d, f, log) {
+        var placed = [];
+        explodeMoves(text).forEach(function (tok) {
+            var inner, before, added, cells, label, stones, p, q, color, set, board;
+            if (tok === 'R' || tok === 'B') {
+                st.pending = tok === 'R' ? RED : BLUE;
+                return;
+            }
+            if (tok[0] === '{') {
+                if (tok.slice(-1) !== '}') {
+                    log.push('Missing } in move: ' + tok);
+                    return;
+                }
+                inner = phpTrim(tok.slice(1, -1)).replace(/\s+/g, ' ');
+                before = new Map(st.holdings);
+                applyContents(inner, {cols: d.cols, rows: d.rows, holdings: st.holdings, labels: st.labels,
+                    shading: st.shading}, log);
+                added = [];
+                d.visible.forEach(function (v, k) {
+                    var h = st.holdings.get(k) || BLANK;
+                    if ((h === RED || h === BLUE) && h !== (before.get(k) || BLANK)) {
+                        added.push([k, h]);
+                    }
+                });
+                if (added.length === 1) {
+                    st.next = otherPlayer(added[0][1]);
+                }
+                placed = placed.concat(added);
+                st.pending = null;
+                return;
+            }
+            cells = extractCell(tok);
+            label = extractLabel(tok, log);
+            if (tok.indexOf(':') >= 0) {
+                if (typeof label === 'number') {
+                    st.counter = label > 0 ? label : null;
+                }
+            } else if (st.counter !== null) {
+                label = st.counter;
+            }
+            if (cells === 'swap') {
+                stones = [];
+                d.visible.forEach(function (v, k) {
+                    var h = st.holdings.get(k);
+                    if (h === RED || h === BLUE) {
+                        stones.push(k);
+                    }
+                });
+                if (stones.length !== 1) {
+                    log.push('swap: there must be exactly one stone on the board');
+                    return;
+                }
+                if (d.rows !== d.cols) {
+                    log.push('swap: the board must be square');
+                    return;
+                }
+                p = unkey(stones[0]);
+                q = key(p.y, p.x);
+                color = otherPlayer(st.holdings.get(stones[0]));
+                st.holdings.set(stones[0], BLANK);
+                st.labels.set(stones[0], '');
+                st.holdings.set(q, color);
+                st.labels.set(q, label);
+                st.pending = null;
+                st.next = otherPlayer(color);
+                placed.push([q, color]);
+                return;
+            }
+            color = st.pending !== null ? st.pending : st.next;
+            st.pending = null;
+            set = parseSet(cells, d.cols, d.rows, log);
+            set.forEach(function (v, k) {
+                st.holdings.set(k, color);
+                st.labels.set(k, label);
+                placed.push([k, color]);
+            });
+            st.next = otherPlayer(color);
+        });
+        if (placed.length === 1) {
+            f.dot = placed[0][0];
+        }
+        if (placed.length > 0 && f.movecolor === null) {
+            f.movecolor = placed[0][1];
+            placed.forEach(function (pc) {
+                if (pc[1] !== f.movecolor) {
+                    f.movecolor = null;
+                }
+            });
+        }
+    }
+
+    // PHP's trim().
+    function phpTrim(s) {
+        return String(s).replace(/^[ \t\n\r\0\x0b]+|[ \t\n\r\0\x0b]+$/g, '');
+    }
+
+    // hexboard_frame_elements(): the <frame> elements in the body of a
+    // tag, as pairs [attributes, body].
+    function frameElements(input, log) {
+        var elements = [], re, m, am, attrs, body, rest, chars;
+        var attrRe = /([a-zA-Z]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+        if (input === null || input === undefined) {
+            return elements;
+        }
+        re = /<frame\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/>|>([\s\S]*?)<\/frame\s*>)/g;
+        while ((m = re.exec(input)) !== null) {
+            attrs = {};
+            attrRe.lastIndex = 0;
+            while ((am = attrRe.exec(m[1])) !== null) {
+                attrs[am[1].toLowerCase()] = am[3] !== undefined ? am[3] : am[2];
+            }
+            body = m[3] !== undefined ? m[3] : '';
+            if (/<frame\b/.test(body)) {
+                log.push("A diagram in a frame's comment cannot have frames of its own");
+                return [];
+            }
+            elements.push([attrs, body]);
+        }
+        rest = phpTrim(input.replace(re, ''));
+        if (/<hexboard\b/.test(rest)) {
+            log.push("A diagram in a frame's comment cannot have frames of its own");
+            return [];
+        }
+        if (rest !== '') {
+            chars = Array.from(rest);
+            if (chars.length >= 40) {
+                rest = chars.slice(0, 40).join('') + '...';
+            }
+            log.push('Text outside of <frame> elements is ignored: ' + rest);
+        }
+        return elements;
+    }
+
+    // Read the frames of a diagram, as hexboard_parse_frames().
+    function parseFrames(input, args, d, log) {
+        var movesArg = args.moves !== undefined ? String(args.moves) : null;
+        var elements = frameElements(input, log);
+        var st, list = [], prefix, n, k, initial, frameArg;
+        if (movesArg === null && elements.length === 0) {
+            return;
+        }
+        if (movesArg !== null && elements.length > 0) {
+            log.push('Use either moves or <frame> elements, not both; moves is ignored');
+            movesArg = null;
+        }
+        st = {holdings: d.holdings, labels: d.labels, shading: d.shading, next: d.toMove(), pending: null, counter: null};
+        function snapshot(f) {
+            f.holdings = new Map(st.holdings);
+            f.labels = new Map(st.labels);
+            f.shading = new Map(st.shading);
+            f.next = st.next;
+            list.push(f);
+        }
+        function frame() {
+            return {dot: null, movecolor: null, tomove: null, explicit: false, comment: null};
+        }
+        if (movesArg !== null) {
+            snapshot(frame());
+            prefix = '';
+            explodeMoves(movesArg).forEach(function (tok) {
+                var f;
+                if (tok === 'R' || tok === 'B') {
+                    prefix += tok + ' ';
+                    return;
+                }
+                f = frame();
+                applyMoves(prefix + tok, st, d, f, log);
+                prefix = '';
+                snapshot(f);
+                if (st.counter !== null) {
+                    st.counter++;
+                }
+            });
+        } else {
+            elements.forEach(function (el) {
+                var attrs = el[0], f = frame(), a, body;
+                for (a in attrs) {
+                    if (!attrs.hasOwnProperty(a)) {
+                        continue;
+                    }
+                    if (a === 'contents') {
+                        applyContents(attrs[a].replace(/\s+/g, ' '), {cols: d.cols, rows: d.rows,
+                            holdings: st.holdings, labels: st.labels, shading: st.shading}, log);
+                    } else if (a !== 'move' && a !== 'tomove') {
+                        log.push('Unknown frame attribute: ' + a);
+                    }
+                }
+                if (attrs.move !== undefined) {
+                    applyMoves(attrs.move, st, d, f, log);
+                }
+                if (attrs.tomove !== undefined) {
+                    a = phpTrim(attrs.tomove);
+                    if (a === 'red' || a === 'blue') {
+                        f.tomove = st.next = a === 'red' ? RED : BLUE;
+                        f.explicit = true;
+                    } else {
+                        log.push('Unknown value for tomove: ' + attrs.tomove);
+                    }
+                }
+                body = phpTrim(el[1]);
+                if (body !== '') {
+                    f.comment = body;
+                }
+                snapshot(f);
+                if (st.counter !== null) {
+                    st.counter++;
+                }
+            });
+        }
+        // Whose turn it is in each frame.
+        n = list.length;
+        for (k = 0; k < n; k++) {
+            if (list[k].tomove === null) {
+                list[k].tomove = k + 1 < n && list[k + 1].movecolor !== null ? list[k + 1].movecolor : list[k].next;
+            }
+        }
+        frameArg = phpTrim(args.frame !== undefined ? String(args.frame) : 'last');
+        if (frameArg === 'first') {
+            initial = 'first';
+            k = 0;
+        } else if (frameArg === 'last' || frameArg === '') {
+            initial = 'last';
+            k = n - 1;
+        } else if (/^[0-9]+$/.test(frameArg) && phpIntval(frameArg) < n) {
+            initial = k = phpIntval(frameArg);
+        } else {
+            log.push('Invalid frame: ' + frameArg);
+            initial = 'last';
+            k = n - 1;
+        }
+        list.forEach(function (f) {
+            delete f.next;
+            delete f.movecolor;
+        });
+        d.frames = {list: list, initial: initial, current: k};
+        d.holdings = new Map(list[k].holdings);
+        d.labels = new Map(list[k].labels);
+        d.shading = new Map(list[k].shading);
+    }
+
+    // The index of the frame shown first.
+    function initialFrame(d) {
+        var n = d.frames.list.length;
+        return d.frames.initial === 'first' ? 0 : d.frames.initial === 'last' ? n - 1 : d.frames.initial;
+    }
+
+    // The position of frame k: d's own maps for the current frame.
+    function framePosition(d, k) {
+        return k === d.frames.current ? d : d.frames.list[k];
+    }
+
     function parseTag(tag) {
         var args = {};
         var a;
@@ -1084,6 +1451,21 @@ var HexDiagram = (function () {
             }
         }
         return parseHexboard(args, tag.input);
+    }
+
+    // ------------------------------------------------------------------
+    // The last-move dot and the player to move of each frame
+    // ({dot, tomove}), with those left to the writer as the wiki will
+    // see them.
+    function settleFrames(d) {
+        var list = d.frames.list, parsed;
+        if (list.every(function (f) { return f.dot !== undefined && f.tomove !== null; })) {
+            return list.map(function (f) { return {dot: f.dot, tomove: f.tomove}; });
+        }
+        parsed = parseTag(findTags(write(d))[0]).diagram.frames.list;
+        return list.map(function (f, k) {
+            return {dot: parsed[k].dot, tomove: parsed[k].tomove};
+        });
     }
 
     // ------------------------------------------------------------------
@@ -1331,7 +1713,80 @@ var HexDiagram = (function () {
         }
         return '{"rows":' + d.rows + ',"cols":' + d.cols + ',"x0":' + this.x0 + ',"y0":' + this.y0 +
             ',"cells":"' + cells + '","labels":{' + labels.join(',') + '},"tomove":"' +
-            (d.toMove() === BLUE ? 'b' : 'r') + '"' + (d.play ? '' : ',"noplay":true') + '}';
+            (d.toMove() === BLUE ? 'b' : 'r') + '"' + (d.play ? '' : ',"noplay":true') +
+            (d.frames ? ',"frames":[' + this.framesData().join(',') + '],"frame":' + initialFrame(d) : '') + '}';
+    };
+
+    // The frames for play_data(): the first position, and then the
+    // changes from each frame to the next.
+    Renderer.prototype.framesData = function () {
+        var d = this.d, out = [], prev = null, k, pos, item, i, changes;
+        var codes = {1: 'g', 2: 'r', 3: 'b'};
+        function encode(f) {
+            var cells = '', labels = [], shades = [], row, col, key_, piece, label, shade, idx;
+            for (row = 0; row < d.rows; row++) {
+                for (col = 0; col < d.cols; col++) {
+                    key_ = key(col, row);
+                    if (!d.visible.has(key_)) {
+                        cells += '.';
+                        continue;
+                    }
+                    idx = String(row * d.cols + col);
+                    piece = f.holdings.get(key_);
+                    cells += piece === RED ? 'r' : piece === BLUE ? 'b' : 'e';
+                    label = f.labels.get(key_);
+                    if (!noLabel(label)) {
+                        labels.push([idx, String(label)]);
+                    }
+                    shade = f.shading.get(key_);
+                    if (codes[shade]) {
+                        shades.push([idx, codes[shade]]);
+                    }
+                }
+            }
+            return {cells: cells, labels: labels, shades: shades};
+        }
+        function object(pairs) {
+            return '{' + pairs.map(function (p) {
+                return JSON.stringify(p[0]) + ':' + phpJson(p[1]);
+            }).join(',') + '}';
+        }
+        // T_SVG::map_changes().
+        function mapChanges(old, now) {
+            var o = new Map(old), n = new Map(now), out = [];
+            n.forEach(function (v, k) {
+                if (!o.has(k) || o.get(k) !== v) {
+                    out.push([k, v]);
+                }
+            });
+            o.forEach(function (v, k) {
+                if (!n.has(k)) {
+                    out.push([k, '']);
+                }
+            });
+            return out;
+        }
+        for (k = 0; k < d.frames.list.length; k++) {
+            pos = encode(framePosition(d, k));
+            if (prev === null) {
+                item = '{"cells":"' + pos.cells + '","labels":' + object(pos.labels) + ',"shading":' + object(pos.shades);
+            } else {
+                changes = [];
+                for (i = 0; i < pos.cells.length; i++) {
+                    if (pos.cells[i] !== prev.cells[i]) {
+                        changes.push([String(i), pos.cells[i]]);
+                    }
+                }
+                item = '{"cells":' + object(changes) + ',"labels":' + object(mapChanges(prev.labels, pos.labels)) +
+                    ',"shading":' + object(mapChanges(prev.shades, pos.shades));
+            }
+            item += ',"dot":' + (d.frames.list[k].dot === null || d.frames.list[k].dot === undefined ? -1 :
+                unkey(d.frames.list[k].dot).y * d.cols + unkey(d.frames.list[k].dot).x) +
+                ',"tomove":"' + (d.frames.list[k].tomove === BLUE ? 'b' : 'r') + '"}';
+            out.push(item);
+            prev = pos;
+        }
+        return out;
     };
 
     // PHP's json_encode() of a string: "/" and non-ASCII are escaped.
@@ -1341,22 +1796,40 @@ var HexDiagram = (function () {
         });
     }
 
-    // T_SVG::hexboard_make_board(), for a diagram without frames.
+    // T_SVG::hexboard_make_board(). Comments of frames are shown as
+    // text, since they are wiki markup.
     function render(d, id, warnings) {
-        var r = new Renderer(d);
-        var data = ' data-hexboard="' + escapeHtml(r.playData()) + '"';
-        var out = [], row, col, k, shade, piece, p, label;
+        var r, data, out = [], row, col, k, shade, piece, p, label, cls, dot, init, comments, settled;
+        if (d.frames) {
+            // Show the initial frame.
+            init = initialFrame(d);
+            p = framePosition(d, init);
+            settled = settleFrames(d);
+            d = Object.assign(Object.create(Object.getPrototypeOf(d)), d, {holdings: p.holdings, labels: p.labels,
+                shading: p.shading, frames: Object.assign({}, d.frames, {current: init,
+                list: d.frames.list.map(function (f, k) {
+                    f = Object.assign({}, f, settled[k]);
+                    return k === d.frames.current ? Object.assign(f, {holdings: d.holdings, labels: d.labels,
+                        shading: d.shading}) : f;
+                })})});
+        }
+        r = new Renderer(d);
+        data = ' data-hexboard="' + escapeHtml(r.playData()) + '"';
+        cls = d.frames ? 'hexboard hexboard-frames' : 'hexboard';
         if (d.name !== null) {
             data += ' data-name="' + escapeHtml(d.name) + '"';
         }
         if (d.float === 'left' || d.float === 'right') {
-            out.push('<div class="t' + d.float + ' hexboard"' + data + '>');
+            out.push('<div class="t' + d.float + ' ' + cls + '"' + data + '>');
         } else if (d.float === 'inline') {
-            out.push('<div class="hexboard"' + data + ' style="display: inline-block; vertical-align: middle">');
+            out.push('<div class="' + cls + '"' + data + ' style="display: inline-block; vertical-align: middle">');
         } else {
-            out.push('<div class="hexboard"' + data + '>');
+            out.push('<div class="' + cls + '"' + data + '>');
         }
         out.push(r.header(id || 0));
+        if (d.frames) {
+            out.push('<g class="hexboard-shading">');
+        }
         for (row = 0; row < d.rows; row++) {
             for (col = 0; col < d.cols; col++) {
                 k = key(col, row);
@@ -1370,6 +1843,9 @@ var HexDiagram = (function () {
                         'l71,-41v-82l-71,-41l-71,41v82z"/>');
                 }
             }
+        }
+        if (d.frames) {
+            out.push('</g>');
         }
         out.push('<g class="hexboard-pieces">');
         for (row = 0; row < d.rows; row++) {
@@ -1389,8 +1865,28 @@ var HexDiagram = (function () {
                 }
             }
         }
+        if (d.frames) {
+            // Mark the last move, unless the stone has a label.
+            dot = d.frames.list[init].dot;
+            if (dot !== null && dot !== undefined && noLabel(d.labels.get(dot))) {
+                p = r.xy(unkey(dot).y, unkey(dot).x);
+                out.push('<circle class="hexboard-lastmove" cx="' + p.x + '" cy="' + p.y + '" r="12" fill="white" stroke="none"/>');
+            }
+        }
         out.push('</g>');
         out.push('</svg>');
+        if (d.frames) {
+            comments = [];
+            d.frames.list.forEach(function (f, k) {
+                if (f.comment !== null) {
+                    comments.push('<div class="' + (k === init ? 'hexboard-comment hexboard-comment-current' :
+                        'hexboard-comment') + '" data-frame="' + k + '">' + escapeHtml(f.comment) + '</div>');
+                }
+            });
+            if (comments.length) {
+                out.push('<div class="hexboard-comments" style="width: ' + r.svgWid + 'px">' + comments.join('') + '</div>');
+            }
+        }
         out.push('</div>');
         (warnings || []).forEach(function (w) {
             out.push('<font color="red">WARNING: ' + escapeHtml(w) + '</font><br>');
@@ -1940,6 +2436,268 @@ var HexDiagram = (function () {
         return items.join(' ');
     }
 
+    // ------------------------------------------------------------------
+    // Writing frames.
+
+    function holdingOf(pos, k) {
+        var h = pos.holdings.get(k);
+        return h === RED || h === BLUE ? h : BLANK;
+    }
+
+    function labelOf(pos, k) {
+        var l = pos.labels.get(k);
+        return noLabel(l) ? '' : String(l);
+    }
+
+    function shadeOf(pos, k) {
+        return pos.shading.get(k) || SHADE_NONE;
+    }
+
+    // The visible cells whose stones, labels, or shading differ.
+    function positionDiff(d, a, b) {
+        var stones = [], shades = [];
+        d.visible.forEach(function (v, k) {
+            if (holdingOf(a, k) !== holdingOf(b, k) || labelOf(a, k) !== labelOf(b, k)) {
+                stones.push(k);
+            }
+            if (shadeOf(a, k) !== shadeOf(b, k)) {
+                shades.push(k);
+            }
+        });
+        return {stones: stones, shades: shades};
+    }
+
+    // The changes to a position, in the syntax of "contents": each
+    // changed cell gets its stone (or E) and label, and its shading.
+    function changesText(d, diff, pos) {
+        var out = [], groups = new Map(), shadeGroups = new Map();
+        diff.stones.forEach(function (k) {
+            var id = holdingOf(pos, k) + ' ' + labelOf(pos, k);
+            if (!groups.has(id)) {
+                groups.set(id, {holding: holdingOf(pos, k), label: pos.labels.get(k), set: new Map()});
+            }
+            groups.get(id).set.set(k, true);
+        });
+        [[RED, 'R'], [BLUE, 'B'], [BLANK, 'E']].forEach(function (pair) {
+            var first = true;
+            groups.forEach(function (g) {
+                if (g.holding !== pair[0]) {
+                    return;
+                }
+                if (first) {
+                    out.push(pair[1]);
+                    first = false;
+                }
+                if (noLabel(g.label)) {
+                    out = out.concat(parts(setItems(g.set, null)));
+                } else {
+                    out.push(labelText(g.label) + ':' + group(setItems(g.set, null)));
+                }
+            });
+        });
+        diff.shades.forEach(function (k) {
+            var shade = shadeOf(pos, k);
+            if (!shadeGroups.has(shade)) {
+                shadeGroups.set(shade, new Map());
+            }
+            shadeGroups.get(shade).set(k, true);
+        });
+        if (shadeGroups.size) {
+            out.push('S');
+            [[SHADE_GRAY, ''], [SHADE_RED, 'red:'], [SHADE_BLUE, 'blue:'], [SHADE_NONE, 'none:']].forEach(function (pair) {
+                if (shadeGroups.has(pair[0])) {
+                    parts(setItems(shadeGroups.get(pair[0]), null)).forEach(function (item) {
+                        out.push(pair[1] + item);
+                    });
+                }
+            });
+        }
+        return out.join(' ');
+    }
+
+    function cloneState(st) {
+        return {holdings: new Map(st.holdings), labels: new Map(st.labels), shading: new Map(st.shading),
+            next: st.next, pending: st.pending, counter: st.counter};
+    }
+
+    // The label part of a move: empty if the automatic number gives the
+    // label, or null if the label cannot be written.
+    function moveLabel(label, st) {
+        if (noLabel(label)) {
+            return st.counter === null ? '' : '0:';
+        }
+        if (typeof label === 'number' || /^[0-9]+$/.test(String(label))) {
+            return st.counter === Number(label) ? '' : Number(label) + ':';
+        }
+        return labelText(label) + ':';
+    }
+
+    // Encode the frames of d, in the short form ("moves") or the full
+    // form (<frame> elements). forced lists the frames that need a
+    // tomove attribute. Returns a list of {contents, move, tomove} and
+    // the resulting players to move, or null if the short form cannot
+    // do it.
+    function encodeFrames(d, short, forced, anyDot) {
+        var list = d.frames.list, n = list.length, out = [], log = [], k;
+        var base = framePosition(d, 0);
+        var view = Object.assign(Object.create(Object.getPrototypeOf(d)), d, {holdings: base.holdings,
+            labels: base.labels, shading: base.shading});
+        var st = {holdings: new Map(base.holdings), labels: new Map(base.labels), shading: new Map(base.shading),
+            next: view.toMove(), pending: null, counter: null};
+        var results = [];  // {movecolor, next, tomove} for each frame
+        function same(stt, pos) {
+            var diff = positionDiff(d, stt, pos);
+            return diff.stones.length === 0 && diff.shades.length === 0;
+        }
+        // Try an encoding of frame k; returns the new state, or null.
+        function attempt(item, k, f) {
+            var t = cloneState(st);
+            var res = {dot: null, movecolor: null};
+            if (item.contents !== undefined) {
+                applyContents(item.contents, {cols: d.cols, rows: d.rows, holdings: t.holdings,
+                    labels: t.labels, shading: t.shading}, log);
+            }
+            if (item.move !== undefined) {
+                applyMoves(item.move, t, d, res, log);
+            }
+            if (item.tomove !== undefined) {
+                t.next = item.tomove;
+            }
+            if (log.length) {
+                log.length = 0;
+                return null;
+            }
+            if (!same(t, framePosition(d, k))) {
+                return null;
+            }
+            if (f.dot !== undefined && !anyDot && res.dot !== f.dot) {
+                return null;
+            }
+            t.movecolor = res.movecolor;
+            return t;
+        }
+        for (k = 0; k < n; k++) {
+            var f = list[k], prev = k ? framePosition(d, k - 1) : null, pos = framePosition(d, k);
+            var cands = [], diff, text, c, label, tm, done = null, i, q, p, X;
+            tm = f.explicit || forced[k] ? {tomove: f.tomove} : {};
+            if (k === 0) {
+                cands.push({});
+            } else {
+                diff = positionDiff(d, prev, pos);
+                if (diff.stones.length === 0 && diff.shades.length === 0) {
+                    cands.push(short ? {move: '{}'} : {});
+                }
+                if (diff.stones.length === 1 && diff.shades.length === 0) {
+                    c = diff.stones[0];
+                    X = holdingOf(pos, c);
+                    label = moveLabel(pos.labels.get(c), st);
+                    if (X !== BLANK && holdingOf(prev, c) !== X && label !== null) {
+                        cands.push({move: (X === st.next ? '' : X === RED ? 'R ' : 'B ') + label + nameOf(c)});
+                        cands.push({move: (X === RED ? 'R ' : 'B ') + label + nameOf(c)});
+                    }
+                }
+                if (diff.stones.length === 2 && diff.shades.length === 0 && d.rows === d.cols) {
+                    for (i = 0; i < 2; i++) {
+                        p = diff.stones[i];
+                        q = diff.stones[1 - i];
+                        if (holdingOf(prev, p) !== BLANK && holdingOf(pos, p) === BLANK &&
+                                key(unkey(p).y, unkey(p).x) === q && holdingOf(pos, q) !== BLANK) {
+                            label = moveLabel(pos.labels.get(q), st);
+                            if (label !== null) {
+                                cands.push({move: label + 'swap'});
+                            }
+                        }
+                    }
+                }
+                text = changesText(d, diff, pos);
+                if (short) {
+                    cands.push({move: '{' + text + '}'});
+                } else {
+                    cands.push({contents: text});
+                    cands.push({move: '{' + text + '}'});
+                }
+            }
+            for (i = 0; i < cands.length && !done; i++) {
+                if (tm.tomove !== undefined) {
+                    if (short) {
+                        return null;
+                    }
+                    cands[i].tomove = tm.tomove;
+                }
+                done = attempt(cands[i], k, f);
+                if (done) {
+                    out.push(cands[i]);
+                }
+            }
+            if (!done) {
+                return null;
+            }
+            results.push({movecolor: k ? done.movecolor : null, next: done.next,
+                tomove: cands[i - 1].tomove !== undefined ? cands[i - 1].tomove : null});
+            st = done;
+            st.movecolor = undefined;
+            if (st.counter !== null) {
+                st.counter++;
+            }
+        }
+        // Whose turn it is in each frame, as in parseFrames().
+        results.forEach(function (r, k) {
+            if (r.tomove === null) {
+                r.tomove = k + 1 < n && results[k + 1].movecolor !== null ? results[k + 1].movecolor : r.next;
+            }
+        });
+        return {items: out, tomove: results.map(function (r) { return r.tomove; })};
+    }
+
+    // The frames as markup: {moves, body}, one of which is null.
+    function framesMarkup(d) {
+        var list = d.frames.list, forced = list.map(function () { return false; });
+        var short = !list.some(function (f) { return f.comment !== null || f.explicit; });
+        var enc, k, bad, anyDot = false;
+        for (;;) {
+            enc = encodeFrames(d, short, forced, anyDot);
+            if (!enc) {
+                // If no markup gives the dots asked for, leave them to
+                // the moves.
+                if (!short) {
+                    if (anyDot) {
+                        throw new Error('The frames cannot be written');
+                    }
+                    anyDot = true;
+                }
+                short = false;
+                continue;
+            }
+            bad = -1;
+            for (k = 0; k < list.length && bad < 0; k++) {
+                if (list[k].tomove !== null && enc.tomove[k] !== list[k].tomove && !forced[k]) {
+                    bad = k;
+                }
+            }
+            if (bad < 0) {
+                break;
+            }
+            forced[bad] = true;
+            short = false;
+        }
+        if (short) {
+            return {moves: enc.items.slice(1).map(function (item) { return item.move; }).join(' '), body: null};
+        }
+        return {moves: null, body: '\n' + enc.items.map(function (item, k) {
+            var a = '';
+            if (item.contents !== undefined) {
+                a += ' contents="' + item.contents + '"';
+            }
+            if (item.move !== undefined) {
+                a += ' move="' + item.move + '"';
+            }
+            if (item.tomove !== undefined) {
+                a += ' tomove="' + (item.tomove === RED ? 'red' : 'blue') + '"';
+            }
+            return '<frame' + a + (list[k].comment !== null ? '>' + list[k].comment + '</frame>' : '/>');
+        }).join('\n') + '\n'};
+    }
+
     function attr(name, value) {
         return name + '="' + String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
     }
@@ -1947,7 +2705,14 @@ var HexDiagram = (function () {
     // Write a diagram as a <hexboard> tag.
     function write(d) {
         var attrs = [attr('size', d.rows + 'x' + d.cols)];
-        var s, a, body;
+        var s, a, body, frames = null, base;
+        if (d.frames) {
+            frames = framesMarkup(d);
+            // The contents are the first frame.
+            base = framePosition(d, 0);
+            d = Object.assign(Object.create(Object.getPrototypeOf(d)), d, {holdings: base.holdings,
+                labels: base.labels, shading: base.shading});
+        }
         if ((s = visibleText(d)) !== null) {
             attrs.push(attr('visible', s));
         }
@@ -1972,12 +2737,18 @@ var HexDiagram = (function () {
         if (d.name !== null) {
             attrs.push(attr('name', d.name));
         }
+        if (frames && frames.moves !== null) {
+            attrs.push(attr('moves', frames.moves));
+        }
+        if (d.frames && d.frames.initial !== 'last') {
+            attrs.push(attr('frame', d.frames.initial));
+        }
         for (a in d.extra) {
             if (d.extra.hasOwnProperty(a)) {
                 attrs.push(attr(a, d.extra[a]));
             }
         }
-        body = d.body && d.body.trim() !== '' ? d.body : '';
+        body = frames && frames.body !== null ? frames.body : '';
         return '<hexboard ' + attrs.join('\n  ') + (body ? '>' + body + '</hexboard>' : '\n  />');
     }
 
@@ -1999,7 +2770,149 @@ var HexDiagram = (function () {
         c.name = d.name;
         c.extra = Object.assign({}, d.extra);
         c.body = d.body;
+        if (d.frames) {
+            c.frames = {initial: d.frames.initial, current: d.frames.current, list: d.frames.list.map(function (f) {
+                return Object.assign({}, f, newPosition(f.holdings, f.labels, f.shading));
+            })};
+        }
         return c;
+    }
+
+    // The positions of a diagram: its own, and those of its frames
+    // (including the copy of the current frame, see syncFrame).
+    function positions(d) {
+        return d.frames ? [d].concat(d.frames.list) : [d];
+    }
+
+    // Editing changes d's own maps, which hold the position of the
+    // current frame; its entry in the list keeps the position from
+    // before. Carry the changes over into the list, and into the later
+    // frames, up to the first frame that changes the cell otherwise.
+    // Returns true if anything changed.
+    function syncFrame(d) {
+        var list, cur, base, changed = false;
+        if (!d.frames) {
+            return false;
+        }
+        list = d.frames.list;
+        cur = d.frames.current;
+        base = list[cur];
+        ['holdings', 'labels', 'shading'].forEach(function (name) {
+            var old = base[name], now = d[name], keys = new Set();
+            old.forEach(function (v, k) { keys.add(k); });
+            now.forEach(function (v, k) { keys.add(k); });
+            keys.forEach(function (k) {
+                var a = old.get(k), b = now.get(k), j;
+                if (a === b) {
+                    return;
+                }
+                changed = true;
+                for (j = cur + 1; j < list.length && list[j][name].get(k) === a; j++) {
+                    if (b === undefined) {
+                        list[j][name].delete(k);
+                    } else {
+                        list[j][name].set(k, b);
+                    }
+                }
+            });
+            base[name] = new Map(now);
+        });
+        if (changed) {
+            resetFrames(d);
+        }
+        return changed;
+    }
+
+    // Show frame k.
+    function goToFrame(d, k) {
+        syncFrame(d);
+        loadFrame(d, k);
+    }
+
+    function loadFrame(d, k) {
+        var f = d.frames.list[k];
+        d.frames.current = k;
+        d.holdings = new Map(f.holdings);
+        d.labels = new Map(f.labels);
+        d.shading = new Map(f.shading);
+    }
+
+    // Insert a copy of the current frame after it, and show it. A
+    // diagram without frames gets two.
+    function insertFrame(d) {
+        var f, k;
+        if (!d.frames) {
+            d.frames = {list: [], initial: 'last', current: 0};
+            d.frames.list.push(Object.assign({dot: undefined, tomove: null, explicit: false, comment: null},
+                newPosition(d.holdings, d.labels, d.shading)));
+        }
+        syncFrame(d);
+        k = d.frames.current + 1;
+        f = Object.assign({dot: undefined, tomove: null, explicit: false, comment: null},
+            newPosition(d.holdings, d.labels, d.shading));
+        d.frames.list.splice(k, 0, f);
+        if (typeof d.frames.initial === 'number' && d.frames.initial >= k) {
+            d.frames.initial++;
+        }
+        resetFrames(d);
+        goToFrame(d, k);
+    }
+
+    // Delete the current frame and show the one before it; the frames
+    // that follow keep their positions. Without frames left, the
+    // diagram shows the position of the deleted one; a single frame
+    // left without a comment or player to move is no longer needed.
+    function deleteFrame(d) {
+        var list = d.frames.list, k = d.frames.current;
+        syncFrame(d);
+        if (list.length === 1) {
+            d.frames = null;
+            return;
+        }
+        list.splice(k, 1);
+        if (typeof d.frames.initial === 'number' && (d.frames.initial > k || d.frames.initial === list.length)) {
+            d.frames.initial--;
+        }
+        resetFrames(d);
+        loadFrame(d, Math.max(0, k - 1));
+        if (list.length === 1 && list[0].comment === null && !list[0].explicit) {
+            d.frames = null;
+        }
+    }
+
+    // Change the numbers of the numbered stones, in all frames, so that
+    // the lowest one is first. Returns false if there are none.
+    function renumber(d, first) {
+        var low = null, delta;
+        syncFrame(d);
+        positions(d).forEach(function (pos) {
+            pos.labels.forEach(function (v, k) {
+                if (typeof v === 'number' && v > 0 && (low === null || v < low)) {
+                    low = v;
+                }
+            });
+        });
+        if (low === null) {
+            return false;
+        }
+        delta = first - low;
+        mapValues(d, 'labels', function (v) {
+            return typeof v === 'number' && v > 0 ? v + delta : v;
+        });
+        return true;
+    }
+
+    // After the frames change, the writer chooses the last-move dots and
+    // the players to move, except those given explicitly.
+    function resetFrames(d) {
+        if (d.frames) {
+            d.frames.list.forEach(function (f) {
+                f.dot = undefined;
+                if (!f.explicit) {
+                    f.tomove = null;
+                }
+            });
+        }
     }
 
     function onBoard(d, p) {
@@ -2012,22 +2925,39 @@ var HexDiagram = (function () {
     // only add space around the diagram.
     function mapCells(d, f, rows, cols) {
         var board = {rows: rows, cols: cols};
-        ['visible', 'holdings', 'labels', 'shading'].forEach(function (name) {
-            var m = new Map();
-            d[name].forEach(function (v, k) {
-                var p = f(unkey(k));
-                if (p && onBoard(board, p)) {
-                    m.set(key(p.x, p.y), v);
+        positions(d).forEach(function (pos) {
+            ['visible', 'holdings', 'labels', 'shading'].forEach(function (name) {
+                var m = new Map();
+                if (!pos[name]) {
+                    return;
+                }
+                pos[name].forEach(function (v, k) {
+                    var p = f(unkey(k));
+                    if (p && onBoard(board, p)) {
+                        m.set(key(p.x, p.y), v);
+                    }
+                });
+                pos[name] = m;
+            });
+        });
+        // The last-move dots move with their stones.
+        if (d.frames) {
+            d.frames.list.forEach(function (fr) {
+                var p;
+                if (fr.dot !== null && fr.dot !== undefined) {
+                    p = f(unkey(fr.dot));
+                    fr.dot = p && onBoard(board, p) ? key(p.x, p.y) : undefined;
                 }
             });
-            d[name] = m;
-        });
+        }
     }
 
     // Change the values of labels, holdings, and shading.
     function mapValues(d, name, f) {
-        d[name].forEach(function (v, k) {
-            d[name].set(k, f(v));
+        positions(d).forEach(function (pos) {
+            pos[name].forEach(function (v, k) {
+                pos[name].set(k, f(v));
+            });
         });
     }
 
@@ -2171,6 +3101,11 @@ var HexDiagram = (function () {
         mapValues(d, 'holdings', swapPlayers);
         mapValues(d, 'shading', swapShades);
         d.tomove = swapPlayers(d.tomove);
+        if (d.frames) {
+            d.frames.list.forEach(function (f) {
+                f.tomove = swapPlayers(f.tomove);
+            });
+        }
     }
 
     // The next numbered move: the highest numbered stone, and the color
@@ -2350,7 +3285,18 @@ var HexDiagram = (function () {
         clearCells: clearCells,
         putCells: putCells,
         transformCells: transformCells,
-        parallelogram: parallelogram
+        parallelogram: parallelogram,
+        positions: positions,
+        resetFrames: resetFrames,
+        settleFrames: settleFrames,
+        syncFrame: syncFrame,
+        goToFrame: goToFrame,
+        insertFrame: insertFrame,
+        deleteFrame: deleteFrame,
+        renumber: renumber,
+        framePosition: framePosition,
+        initialFrame: initialFrame,
+        newPosition: newPosition
     };
 }());
 
@@ -2378,6 +3324,10 @@ if (typeof module !== 'undefined') {
     var SVGNS = 'http://www.w3.org/2000/svg';
     var selection = new Map(); // the selected cells
     var floating = null;       // {cells, dx, dy}: selected cells lifted from the board
+    var settled = null;        // {dot, tomove} of each frame, as the wiki sees them
+    var moveNext = null;       // {number, color} of the next move, if not the default
+    var lastMove = null;       // {key, color}: the last move placed, to take back
+    var commentEdit = false;   // whether the comment is being typed (one undo step)
 
     // ------------------------------------------------------------------
     // Undo.
@@ -2392,6 +3342,7 @@ if (typeof module !== 'undefined') {
 
     function undo() {
         drop();
+        moveNext = lastMove = null;
         if (undoStack.length) {
             redoStack.push(d);
             d = undoStack.pop();
@@ -2401,6 +3352,7 @@ if (typeof module !== 'undefined') {
 
     function redo() {
         drop();
+        moveNext = lastMove = null;
         if (redoStack.length) {
             undoStack.push(d);
             d = redoStack.pop();
@@ -2412,6 +3364,7 @@ if (typeof module !== 'undefined') {
     function change(f) {
         var before;
         drop();
+        moveNext = lastMove = null;
         before = H.clone(d);
         if (f(d) === false) {
             d = before;
@@ -2596,6 +3549,8 @@ if (typeof module !== 'undefined') {
     function editView() {
         var v = H.clone(current());
         var all = H.rectangle(d.cols, d.rows);
+        // The current frame, as a diagram without frames.
+        v.frames = null;
         all.forEach(function (x, k) {
             v.visible.set(k, true);
         });
@@ -2616,7 +3571,7 @@ if (typeof module !== 'undefined') {
 
     function drawCanvas() {
         var v = editView();
-        var svg, overlay, hatch, row, col, k, zoom, width;
+        var svg, overlay, hatch, row, col, k, zoom, width, dot;
         geometry = new H.Renderer(v);
         canvas.innerHTML = H.render(v, 0, []);
         svg = canvas.querySelector('svg');
@@ -2647,6 +3602,12 @@ if (typeof module !== 'undefined') {
                 'stroke-dasharray': floating ? '24,14' : 'none'
             }));
         });
+        // The last move of the frame, as on the wiki.
+        dot = d.frames && settled && settled[d.frames.current] ? settled[d.frames.current].dot : null;
+        if (dot !== null && dot !== undefined && v.holdings.has(dot) && H.noLabel(v.labels.get(dot))) {
+            k = geometry.xy(H.unkey(dot).y, H.unkey(dot).x);
+            overlay.appendChild(svgElement('circle', {cx: k.x, cy: k.y, r: '12', fill: 'white'}));
+        }
         if (hover && hover.x < d.cols && hover.y < d.rows) {
             overlay.appendChild(svgElement('path', {
                 d: hexPath(geometry.xy(hover.y, hover.x)),
@@ -2682,6 +3643,66 @@ if (typeof module !== 'undefined') {
         }
         $('undo').disabled = !undoStack.length;
         $('redo').disabled = !redoStack.length;
+        showFrames();
+        showMoveOptions();
+    }
+
+    function colorName(c) {
+        return c === H.RED ? 'red' : 'blue';
+    }
+
+    // Show the frames in the controls.
+    function showFrames() {
+        var fr = d.frames, n = fr ? fr.list.length : 0, k = fr ? fr.current : 0, f, sel, opts, i;
+        $('frame-pos').textContent = fr ? 'frame ' + (k + 1) + ' of ' + n : 'no frames';
+        $('frame-first').disabled = $('frame-prev').disabled = !fr || k === 0;
+        $('frame-next').disabled = $('frame-last').disabled = !fr || k === n - 1;
+        $('frame-delete').disabled = !fr;
+        document.querySelectorAll('[data-frames]').forEach(function (e) {
+            e.hidden = !fr;
+        });
+        if (!fr) {
+            return;
+        }
+        f = fr.list[k];
+        sel = $('frame-initial');
+        if (document.activeElement !== sel) {
+            opts = '<option value="first">first</option><option value="last">last</option>';
+            for (i = 0; i < n; i++) {
+                opts += '<option value="' + i + '">frame ' + (i + 1) + '</option>';
+            }
+            sel.innerHTML = opts;
+            sel.value = String(fr.initial);
+        }
+        $('frame-tomove').value = f.explicit ? colorName(f.tomove) : '';
+        $('frame-tomove').options[0].textContent = !f.explicit && settled && settled[k] ?
+            'auto (' + colorName(settled[k].tomove) + ')' : 'auto';
+        if (document.activeElement !== $('frame-comment')) {
+            $('frame-comment').value = f.comment === null ? '' : f.comment;
+        }
+    }
+
+    // The next move of the Moves tool: {number, color}.
+    function nextMove() {
+        var next;
+        if (moveNext) {
+            return moveNext;
+        }
+        next = H.nextMove(d);
+        // With frames, the player to move in the frame.
+        if (d.frames && settled && settled[d.frames.current]) {
+            next.color = settled[d.frames.current].tomove;
+        }
+        return {number: next.number, color: next.color};
+    }
+
+    function showMoveOptions() {
+        var next = nextMove();
+        if (document.activeElement !== $('move-number')) {
+            $('move-number').value = next.number;
+        }
+        $('move-color').value = colorName(next.color);
+        $('move-number').disabled = !$('move-numbers').checked;
     }
 
     // The diagram as on the wiki, with some text around it to show how
@@ -2692,6 +3713,10 @@ if (typeof module !== 'undefined') {
         if (d.float === 'inline') {
             return '<div>' + text + board + text + '</div>';
         }
+        if (d.frames) {
+            board += '<p class="sample">On the wiki, buttons under the board step through its ' +
+                d.frames.list.length + ' frames.</p>';
+        }
         if (d.float === 'left' || d.float === 'right') {
             return board + '<p>' + text + text + text + '</p>';
         }
@@ -2699,13 +3724,29 @@ if (typeof module !== 'undefined') {
     }
 
     function writeMarkup() {
-        var markup;
+        var markup, c = current(), parsed;
         clearTimeout(writeTimer);
         writeTimer = null;
-        markup = H.write(current());
+        H.syncFrame(c);
+        try {
+            markup = H.write(c);
+        } catch (e) {
+            output.value = 'Error: ' + e.message;
+            return;
+        }
         output.value = markup;
         $('stats').textContent = markup.length + ' characters';
-        preview.innerHTML = previewHtml(current());
+        // The preview shows the diagram as the wiki reads the markup.
+        parsed = H.parseTag(H.findTags(markup)[0]).diagram;
+        settled = parsed.frames ? parsed.frames.list.map(function (f) {
+            return {dot: f.dot, tomove: f.tomove};
+        }) : null;
+        preview.innerHTML = previewHtml(parsed);
+        if (d.frames) {
+            drawCanvas();
+            showFrames();
+            showMoveOptions();
+        }
     }
 
     // Writing can take a moment on large boards, so it waits for a pause
@@ -2716,6 +3757,9 @@ if (typeof module !== 'undefined') {
     }
 
     function refresh() {
+        if (!floating) {
+            H.syncFrame(d);
+        }
         drawCanvas();
         showSettings();
         scheduleWrite();
@@ -2724,9 +3768,9 @@ if (typeof module !== 'undefined') {
     }
 
     function showNote() {
-        var frames = d.extra.moves !== undefined || /<frame\b/.test(d.body || '');
-        $('note').textContent = frames ? 'This diagram has frames (moves), which the editor does not edit ' +
-            'yet. They are kept as they are, but they do not move along when the board changes size or turns.' : '';
+        var extra = Object.keys(d.extra);
+        $('note').textContent = extra.length ? 'Attributes that the editor does not know are kept as they are: ' +
+            extra.join(', ') : '';
     }
 
     // ------------------------------------------------------------------
@@ -2824,17 +3868,23 @@ if (typeof module !== 'undefined') {
             }
             return true;
         case 'move':
-            next = H.nextMove(d);
-            if (k === next.last) {
-                d.holdings.delete(k);
-                d.labels.delete(k);
+            if (takeBack(k)) {
                 return true;
             }
             if (piece === H.RED || piece === H.BLUE) {
                 return false;
             }
+            next = nextMove();
+            if ($('move-frames').checked) {
+                H.insertFrame(d);
+            }
             d.holdings.set(k, next.color);
-            d.labels.set(k, next.number);
+            if ($('move-numbers').checked) {
+                d.labels.set(k, next.number);
+            }
+            moveNext = {number: next.number + ($('move-numbers').checked ? 1 : 0),
+                color: next.color === H.RED ? H.BLUE : H.RED};
+            lastMove = {key: k, color: next.color};
             return true;
         case 'label':
             label = currentLabel();
@@ -2873,6 +3923,62 @@ if (typeof module !== 'undefined') {
         return false;
     }
 
+    // The keys where two maps differ.
+    function differences(a, b) {
+        var out = [];
+        a.forEach(function (v, k) {
+            if (b.get(k) !== v) {
+                out.push(k);
+            }
+        });
+        b.forEach(function (v, k) {
+            if (!a.has(k)) {
+                out.push(k);
+            }
+        });
+        return out;
+    }
+
+    // Whether the current frame only adds the stone at k, as the last
+    // frame.
+    function moveFrame(k) {
+        var fr = d.frames, prev, stones, labels;
+        if (!fr || fr.current === 0 || fr.current !== fr.list.length - 1) {
+            return false;
+        }
+        prev = fr.list[fr.current - 1];
+        stones = differences(prev.holdings, d.holdings);
+        labels = differences(prev.labels, d.labels);
+        return stones.length === 1 && stones[0] === k && !prev.holdings.has(k) &&
+            labels.every(function (l) { return l === k; }) && !differences(prev.shading, d.shading).length;
+    }
+
+    // With the Moves tool, clicking the last move takes it back: the
+    // stone that was placed last, the highest numbered stone, or with
+    // "new frame for each", the move of the last frame, which goes away.
+    function takeBack(k) {
+        var piece = d.holdings.get(k), label = d.labels.get(k), framed = $('move-frames').checked && moveFrame(k);
+        var numbered = typeof label === 'number' && label > 0;
+        if (piece !== H.RED && piece !== H.BLUE) {
+            return false;
+        }
+        if (!framed && !(lastMove && lastMove.key === k && lastMove.color === piece) &&
+                !($('move-numbers').checked && k === H.nextMove(d).last)) {
+            return false;
+        }
+        moveNext = {number: numbered ? label : nextMove().number, color: piece};
+        lastMove = null;
+        if (framed) {
+            H.deleteFrame(d);
+        } else {
+            d.holdings.delete(k);
+            if (numbered) {
+                d.labels.delete(k);
+            }
+        }
+        return true;
+    }
+
     function selectionStatus(before) {
         var n = selectedCells().size, out = 0;
         if (!n) {
@@ -2904,8 +4010,8 @@ if (typeof module !== 'undefined') {
             }
         }
         if (tool === 'move') {
-            text += (text ? ' · ' : '') + 'next move: ' + H.nextMove(d).number + ' ' +
-                (H.nextMove(d).color === H.RED ? 'red' : 'blue');
+            text += (text ? ' · ' : '') + 'next move: ' + ($('move-numbers').checked ? nextMove().number + ' ' : '') +
+                colorName(nextMove().color) + ($('move-frames').checked ? ', in a new frame' : '');
         }
         text += selectionStatus(text);
         $('status').textContent = text;
@@ -3020,6 +4126,10 @@ if (typeof module !== 'undefined') {
         if (drag.changed) {
             undoStack.push(drag.before);
             redoStack = [];
+            // Stones placed otherwise can change the next move.
+            if (tool !== 'move' && tool !== 'label' && tool !== 'shade') {
+                moveNext = lastMove = null;
+            }
         }
         drag = null;
         refresh();
@@ -3230,6 +4340,107 @@ if (typeof module !== 'undefined') {
         });
     });
 
+    // Frames.
+    function goFrame(k) {
+        if (!d.frames || k < 0 || k >= d.frames.list.length) {
+            return;
+        }
+        drop();
+        H.goToFrame(d, k);
+        moveNext = lastMove = null;
+        refresh();
+    }
+
+    $('frame-first').addEventListener('click', function () {
+        goFrame(0);
+    });
+    $('frame-prev').addEventListener('click', function () {
+        goFrame(d.frames.current - 1);
+    });
+    $('frame-next').addEventListener('click', function () {
+        goFrame(d.frames.current + 1);
+    });
+    $('frame-last').addEventListener('click', function () {
+        goFrame(d.frames.list.length - 1);
+    });
+    $('frame-insert').addEventListener('click', function () {
+        change(H.insertFrame);
+    });
+    $('frame-delete').addEventListener('click', function () {
+        change(function (d) {
+            if (!d.frames) {
+                return false;
+            }
+            H.deleteFrame(d);
+        });
+    });
+    $('frame-initial').addEventListener('change', function () {
+        var v = $('frame-initial').value;
+        change(function (d) {
+            d.frames.initial = v === 'first' || v === 'last' ? v : parseInt(v, 10);
+        });
+    });
+    $('frame-tomove').addEventListener('change', function () {
+        var v = $('frame-tomove').value;
+        change(function (d) {
+            var f = d.frames.list[d.frames.current];
+            f.explicit = v !== '';
+            f.tomove = v === 'red' ? H.RED : v === 'blue' ? H.BLUE : null;
+            // The others follow, unless given.
+            H.resetFrames(d);
+        });
+    });
+    // Typing a comment is one step to undo.
+    $('frame-comment').addEventListener('input', function () {
+        var v = $('frame-comment').value;
+        if (!d.frames) {
+            return;
+        }
+        if (!commentEdit) {
+            snapshot();
+            commentEdit = true;
+            $('undo').disabled = false;
+        }
+        d.frames.list[d.frames.current].comment = v.trim() === '' ? null : v;
+        scheduleWrite();
+    });
+    $('frame-comment').addEventListener('blur', function () {
+        commentEdit = false;
+    });
+
+    // The Moves tool.
+    $('move-number').addEventListener('change', function () {
+        var n = parseInt($('move-number').value, 10);
+        if (n > 0) {
+            moveNext = {number: n, color: nextMove().color};
+        }
+        showMoveOptions();
+        showStatus(hover);
+    });
+    $('move-color').addEventListener('change', function () {
+        moveNext = {number: nextMove().number, color: $('move-color').value === 'red' ? H.RED : H.BLUE};
+        showStatus(hover);
+    });
+    ['move-numbers', 'move-frames'].forEach(function (id) {
+        $(id).addEventListener('change', function () {
+            showMoveOptions();
+            showStatus(hover);
+        });
+    });
+    $('renumber').addEventListener('click', function () {
+        var n = parseInt(window.prompt('Number of the first numbered stone:', '1'), 10), done = false;
+        if (!(n > 0)) {
+            return;
+        }
+        change(function (d) {
+            done = H.renumber(d, n);
+            return done;
+        });
+        if (!done) {
+            $('status').textContent = 'There are no numbered stones.';
+        }
+    });
+
     // Keyboard shortcuts, except while typing.
     document.addEventListener('keydown', function (evt) {
         var target = evt.target.tagName;
@@ -3283,6 +4494,16 @@ if (typeof module !== 'undefined') {
                 return;
             }
         }
+        if (d.frames && {PageUp: 1, PageDown: 1, Home: 1, End: 1}[k]) {
+            goFrame(k === 'Home' ? 0 : k === 'End' ? d.frames.list.length - 1 :
+                d.frames.current + (k === 'PageUp' ? -1 : 1));
+            evt.preventDefault();
+            return;
+        }
+        if (k === 'f') {
+            change(H.insertFrame);
+            return;
+        }
         if (keys[evt.key]) {
             setTool(keys[evt.key]);
             if (evt.key === 'l') {
@@ -3303,6 +4524,7 @@ if (typeof module !== 'undefined') {
         }
         selection = new Map();
         d = diagram;
+        settled = moveNext = lastMove = null;
         $('warnings').textContent = warnings && warnings.length ? 'Warnings: ' + warnings.join('; ') : '';
         refresh();
         writeMarkup();

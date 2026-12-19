@@ -7,14 +7,15 @@
 //    produce the same HTML in hexboard.php as the original markup
 //    (apart from warnings).
 //
-// 3. Editing: turning, reflecting, and resizing diagrams must give
-//    diagrams that hexboard.php draws as the editor does, and undoing
-//    an operation must give the original diagram.
+// 3. Editing: turning, reflecting, and resizing diagrams, and editing
+//    their frames, must give diagrams that hexboard.php draws as the
+//    editor does, and undoing an operation must give the original
+//    diagram.
 //
 // Usage: node gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
 //
-// Requires php. Diagrams with frames are skipped (not supported by the
-// editor yet).
+// Requires php. The comments of frames are wiki markup, which the editor
+// shows as text, so they are left out of the comparison in 1.
 
 const fs = require('fs');
 const path = require('path');
@@ -42,9 +43,24 @@ function stripWarnings(s) {
     return s.replace(/<font color="red">WARNING: .*?<\/font><br>/g, '');
 }
 
+// Leave out the comments of frames: from their box to the end of the
+// diagram (before any warnings).
+function stripComments(s) {
+    const i = s.indexOf('<div class="hexboard-comments"');
+    if (i < 0) {
+        return s;
+    }
+    let j = s.indexOf('<font color="red">WARNING: ', i);
+    if (j < 0) {
+        j = s.length;
+    }
+    return s.slice(0, i) + s.slice(j - '</div>'.length);
+}
+
 const all = JSON.parse(fs.readFileSync(diagramsJson, 'utf8'));
-const diagrams = all.filter(d => !(d.args.moves !== undefined || /<frame\b/.test(d.input || '')));
-console.log(`${diagrams.length} diagrams (${all.length - diagrams.length} with frames skipped)`);
+const diagrams = all;
+const nframes = all.filter(d => d.args.moves !== undefined || /<frame\b/.test(d.input || '')).length;
+console.log(`${diagrams.length} diagrams (${nframes} with frames)`);
 
 const ref = phpRender(diagrams, 'orig.json');
 let failures = 0;
@@ -52,12 +68,13 @@ const written = [];
 let lenOrig = 0, lenNew = 0;
 diagrams.forEach((d, i) => {
     const r = H.parseTag(d);
-    const mine = H.render(r.diagram, ref[i].id, r.warnings);
-    if (mine !== ref[i].html) {
+    const mine = stripComments(H.render(r.diagram, ref[i].id, r.warnings));
+    const theirs = stripComments(ref[i].html);
+    if (mine !== theirs) {
         if (failures++ < 5) {
             let j = 0;
-            while (mine[j] === ref[i].html[j]) j++;
-            console.log(`render d${i} (${d.page}) differs at ${j}:\n  php: ${ref[i].html.slice(Math.max(0, j - 80), j + 120)}\n  js:  ${mine.slice(Math.max(0, j - 80), j + 120)}`);
+            while (mine[j] === theirs[j]) j++;
+            console.log(`render d${i} (${d.page}) differs at ${j}:\n  php: ${theirs.slice(Math.max(0, j - 80), j + 120)}\n  js:  ${mine.slice(Math.max(0, j - 80), j + 120)}`);
         }
     }
     const markup = H.write(r.diagram);
@@ -107,6 +124,33 @@ const ops = {
     swap: d => H.swapColors(d),
     grow: d => H.resize(d, 'top', 1) && H.resize(d, 'right', 1),
     shrink: d => H.resize(d, 'left', -1) && H.resize(d, 'bottom', -1),
+    reset: d => d.frames ? (H.resetFrames(d), true) : false,
+    // Put a stone into the first frame, and take one out of the middle
+    // one; the changes carry over into the later frames.
+    edit: d => {
+        if (!d.frames) {
+            return false;
+        }
+        H.goToFrame(d, 0);
+        const empty = Array.from(d.visible.keys()).filter(k => !d.holdings.has(k));
+        d.holdings.set(empty[empty.length - 1], H.RED);
+        H.goToFrame(d, d.frames.list.length >> 1);
+        const stone = Array.from(d.holdings.keys())[0];
+        d.holdings.delete(stone);
+        d.labels.delete(stone);
+        H.syncFrame(d);
+        return true;
+    },
+    frames: d => {
+        if (!d.frames || d.frames.list.length < 3) {
+            return false;
+        }
+        H.goToFrame(d, 1);
+        H.deleteFrame(d);
+        H.insertFrame(d);
+        d.frames.list[d.frames.current].comment = 'New';
+        return true;
+    },
 };
 const inverse = {
     rotate: d => H.rotate(d),
@@ -145,10 +189,13 @@ for (const name of Object.keys(ops)) {
     const ref3 = phpRender(changed, name + '.json');
     let rfail = 0;
     mine.forEach((m, j) => {
-        const html = H.render(m.d, ref3[j].id, []);
-        if (html !== ref3[j].html) {
+        const html = stripComments(H.render(m.d, ref3[j].id, []));
+        if (html !== stripComments(stripWarnings(ref3[j].html))) {
             if (rfail++ < 3) {
-                console.log(`${name} d${m.i} (${diagrams[m.i].page}) draws differently:\n  ${m.markup}`);
+                const theirs = stripComments(stripWarnings(ref3[j].html));
+                let k = 0;
+                while (html[k] === theirs[k]) k++;
+                console.log(`${name} d${m.i} (${diagrams[m.i].page}) draws differently at ${k}:\n  php: ${theirs.slice(Math.max(0, k - 80), k + 120)}\n  js:  ${html.slice(Math.max(0, k - 80), k + 120)}\n  ${m.markup}`);
             }
         }
     });
