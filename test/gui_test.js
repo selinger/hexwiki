@@ -156,4 +156,48 @@ for (const name of Object.keys(ops)) {
         (inverse[name] ? `, ${icount - ifail} of ${icount} undone` : ''));
     efail += rfail + ifail;
 }
-process.exit(failures || wfail || efail ? 1 : 0);
+// 4. Groups of cells (selections): turning and reflecting them must
+//    agree with turning and reflecting whole diagrams, up to a shift,
+//    and be undone by the opposite operation.
+function normalized(cells) {
+    const ps = Array.from(cells.keys()).map(H.unkey);
+    const mx = Math.min(...ps.map(p => p.x)), my = Math.min(...ps.map(p => p.y));
+    return Array.from(cells.entries()).map(([k, c]) => {
+        const p = H.unkey(k);
+        return [p.x - mx, p.y - my, c.holding || 0, String(c.label || 0), c.shade || 0].join(' ');
+    }).sort().join(',');
+}
+const groupOps = {cw: 'ccw', ccw: 'cw', '180': '180', mirror: 'mirror', swap: 'swap'};
+const wholeOps = {cw: d => H.rotate60(d, 1), ccw: d => H.rotate60(d, -1), '180': d => H.rotate(d),
+    mirror: d => H.reflect(d), swap: d => H.swapColors(d)};
+let gfail = 0, gcount = 0;
+diagrams.forEach((d, i) => {
+    const orig = H.parseTag(d).diagram;
+    if (offBoard(orig) || !orig.visible.size) {
+        return;
+    }
+    const cells = H.takeCells(orig, orig.visible);
+    for (const op of Object.keys(groupOps)) {
+        const t = H.transformCells(cells, op);
+        const back = H.transformCells(t, groupOps[op]);
+        const whole = H.clone(orig);
+        gcount++;
+        const ok = wholeOps[op](whole) !== false;
+        if (normalized(back) !== normalized(cells) ||
+                ok && normalized(t) !== normalized(H.takeCells(whole, whole.visible))) {
+            if (gfail++ < 3) {
+                console.log(`cells ${op} d${i} (${d.page}) differs`);
+            }
+        }
+    }
+    let six = cells;
+    for (let j = 0; j < 6; j++) {
+        six = H.transformCells(six, 'cw');
+    }
+    gcount++;
+    if (normalized(six) !== normalized(cells)) {
+        gfail++;
+    }
+});
+console.log(`cells: ${gcount - gfail} of ${gcount} groups turned and reflected correctly`);
+process.exit(failures || wfail || efail || gfail ? 1 : 0);

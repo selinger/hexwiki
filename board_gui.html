@@ -165,6 +165,12 @@ markup at the bottom can be copied into a wiki page.</p>
 </select>
 <button class="tool" data-tool="visible" title="Show or hide cells (v)">Show/hide</button>
 <button class="tool" data-tool="erase" title="Clear stones, labels, and shading (e)">Erase</button>
+<button class="tool" data-tool="select" title="Select cells, to move, copy, or turn them (x)">Select</button>
+</span>
+<span class="group">
+<button id="copy-cells" title="Copy the selected cells (Ctrl+C)">Copy</button>
+<button id="cut-cells" title="Cut the selected cells (Ctrl+X)">Cut</button>
+<button id="paste-cells" title="Paste cells (Ctrl+V)">Paste</button>
 </span>
 <span class="group">
 <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -234,8 +240,14 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <div id="preview"></div>
 
 <p id="help">Keys: <kbd>r</kbd> red, <kbd>b</kbd> blue, <kbd>m</kbd> moves, <kbd>l</kbd> label,
-<kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>Ctrl+Z</kbd> undo,
-<kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back.</p>
+<kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>x</kbd> select, <kbd>Ctrl+Z</kbd> undo,
+<kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back.<br>
+Selecting: drag to select cells, with <kbd>Shift</kbd> to add to the selection; <kbd>Ctrl+A</kbd>
+selects all. Drag the selection, or use the arrow keys, to move it; drag with <kbd>Alt</kbd> to move a
+copy. Turn, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
+<kbd>Ctrl+X</kbd>, and <kbd>Ctrl+V</kbd> copy, cut, and paste, also into another diagram;
+<kbd>Delete</kbd> clears the selected cells. The selection floats above the board until you click
+elsewhere or press <kbd>Enter</kbd> or <kbd>Esc</kbd>.</p>
 
 <script id="hexdiagram">
 // The core of the diagram editor: a model of a diagram, a parser for
@@ -2177,6 +2189,107 @@ var HexDiagram = (function () {
         };
     }
 
+    // ------------------------------------------------------------------
+    // Groups of cells, for selections: maps from keys to the contents
+    // of cells, {holding, label, shade}. Only visible cells are taken.
+
+    function takeCells(d, set) {
+        var cells = new Map();
+        set.forEach(function (v, k) {
+            if (d.visible.has(k)) {
+                cells.set(k, {holding: d.holdings.get(k), label: d.labels.get(k), shade: d.shading.get(k)});
+            }
+        });
+        return cells;
+    }
+
+    function clearCells(d, set) {
+        set.forEach(function (v, k) {
+            d.holdings.delete(k);
+            d.labels.delete(k);
+            d.shading.delete(k);
+        });
+    }
+
+    // Put cells on the board, moved by (dx, dy), replacing what is
+    // there. The cells become visible. Returns the number of cells that
+    // are outside the board, which are dropped.
+    function putCells(d, cells, dx, dy) {
+        var dropped = 0;
+        cells.forEach(function (c, k) {
+            var p = unkey(k), q = {x: p.x + dx, y: p.y + dy}, kk = key(q.x, q.y);
+            if (!onBoard(d, q)) {
+                dropped++;
+                return;
+            }
+            d.visible.set(kk, true);
+            [['holdings', c.holding], ['labels', c.label], ['shading', c.shade]].forEach(function (pair) {
+                if (pair[1] === undefined || pair[1] === BLANK && pair[0] === 'holdings') {
+                    d[pair[0]].delete(kk);
+                } else {
+                    d[pair[0]].set(kk, pair[1]);
+                }
+            });
+        });
+        return dropped;
+    }
+
+    // Turn or reflect a group of cells about the cell nearest to its
+    // middle (as drawn). op is 'cw' or 'ccw' (60 degrees), '180',
+    // 'mirror' (reflect and swap colors, as reflect()), or 'swap'
+    // (swap colors only).
+    function transformCells(cells, op) {
+        var sx = 0, sy = 0, n = 0, pivot = null, best = null, out = new Map();
+        var maps = {
+            cw: function (x, y) { return [-y, x + y]; },
+            ccw: function (x, y) { return [x + y, -x]; },
+            '180': function (x, y) { return [-x, -y]; },
+            mirror: function (x, y) { return [y, x]; },
+            swap: function (x, y) { return [x, y]; }
+        };
+        var arrows = {cw: function (a) { return a + 2; }, ccw: function (a) { return a - 2; },
+            '180': function (a) { return a + 6; }, mirror: function (a) { return 8 - a; }};
+        cells.forEach(function (c, k) {
+            var p = unkey(k);
+            sx += 2 * p.x + p.y;
+            sy += p.y;
+            n++;
+        });
+        cells.forEach(function (c, k) {
+            var p = unkey(k);
+            var dist = Math.pow((2 * p.x + p.y - sx / n) * 71, 2) + Math.pow((p.y - sy / n) * 123, 2);
+            if (best === null || dist < best) {
+                best = dist;
+                pivot = p;
+            }
+        });
+        cells.forEach(function (c, k) {
+            var p = unkey(k), q = maps[op](p.x - pivot.x, p.y - pivot.y);
+            var label = c.label, m;
+            if (arrows[op] && typeof label === 'string' && (m = /^arrow([0-9]+)$/.exec(label))) {
+                label = 'arrow' + ((arrows[op](parseInt(m[1], 10)) % 12 + 12) % 12);
+            }
+            out.set(key(q[0] + pivot.x, q[1] + pivot.y), {
+                holding: op === 'mirror' || op === 'swap' ? swapPlayers(c.holding) : c.holding,
+                label: label,
+                shade: op === 'mirror' || op === 'swap' ? swapShades(c.shade) : c.shade
+            });
+        });
+        return out;
+    }
+
+    // All cells (x, y) with x between those of a and b, and y between
+    // those of a and b: a parallelogram on the board.
+    function parallelogram(a, b) {
+        var set = new Map(), x, y;
+        for (x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) {
+            for (y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) {
+                set.set(key(x, y), true);
+            }
+        }
+        return set;
+    }
+
     // A label as typed, e.g., "a", "12", "*", or "arrow(3)". Returns
     // 0 for no label, and null if the label is invalid.
     function parseLabel(text) {
@@ -2228,7 +2341,12 @@ var HexDiagram = (function () {
         reflect: reflect,
         swapColors: swapColors,
         nextMove: nextMove,
-        parseLabel: parseLabel
+        parseLabel: parseLabel,
+        takeCells: takeCells,
+        clearCells: clearCells,
+        putCells: putCells,
+        transformCells: transformCells,
+        parallelogram: parallelogram
     };
 }());
 
@@ -2254,6 +2372,8 @@ if (typeof module !== 'undefined') {
     var geometry = null;       // the Renderer of the board on the canvas
     var writeTimer = null;
     var SVGNS = 'http://www.w3.org/2000/svg';
+    var selection = new Map(); // the selected cells
+    var floating = null;       // {cells, dx, dy}: selected cells lifted from the board
 
     // ------------------------------------------------------------------
     // Undo.
@@ -2267,6 +2387,7 @@ if (typeof module !== 'undefined') {
     }
 
     function undo() {
+        drop();
         if (undoStack.length) {
             redoStack.push(d);
             d = undoStack.pop();
@@ -2275,6 +2396,7 @@ if (typeof module !== 'undefined') {
     }
 
     function redo() {
+        drop();
         if (redoStack.length) {
             undoStack.push(d);
             d = redoStack.pop();
@@ -2284,7 +2406,9 @@ if (typeof module !== 'undefined') {
 
     // Make a change to the diagram, which can be undone.
     function change(f) {
-        var before = H.clone(d);
+        var before;
+        drop();
+        before = H.clone(d);
         if (f(d) === false) {
             d = before;
             return;
@@ -2295,12 +2419,170 @@ if (typeof module !== 'undefined') {
     }
 
     // ------------------------------------------------------------------
+    // Selections.
+
+    // The diagram with the floating cells in their places.
+    function current() {
+        var c;
+        if (!floating) {
+            return d;
+        }
+        c = H.clone(d);
+        H.putCells(c, floating.cells, floating.dx, floating.dy);
+        return c;
+    }
+
+    function shifted(cells, dx, dy) {
+        var set = new Map();
+        cells.forEach(function (v, k) {
+            var p = H.unkey(k);
+            set.set(H.key(p.x + dx, p.y + dy), true);
+        });
+        return set;
+    }
+
+    function selectedCells() {
+        return floating ? shifted(floating.cells, floating.dx, floating.dy) : selection;
+    }
+
+    // Lift the selected cells from the board, or copy them, so that they
+    // can be moved. This can be undone.
+    function lift(copy) {
+        var cells;
+        if (floating) {
+            return true;
+        }
+        cells = H.takeCells(d, selection);
+        if (!cells.size) {
+            return false;
+        }
+        snapshot();
+        floating = {cells: cells, dx: 0, dy: 0};
+        if (!copy) {
+            H.clearCells(d, selection);
+        }
+        return true;
+    }
+
+    // Put the floating cells down on the board.
+    function drop() {
+        var board;
+        if (!floating) {
+            return;
+        }
+        H.putCells(d, floating.cells, floating.dx, floating.dy);
+        board = {cols: d.cols, rows: d.rows};
+        selection = new Map();
+        shifted(floating.cells, floating.dx, floating.dy).forEach(function (v, k) {
+            var p = H.unkey(k);
+            if (p.x >= 0 && p.x < board.cols && p.y >= 0 && p.y < board.rows) {
+                selection.set(k, true);
+            }
+        });
+        floating = null;
+    }
+
+    function deselect() {
+        drop();
+        selection = new Map();
+        refresh();
+    }
+
+    function moveSelection(dx, dy) {
+        if (lift(false)) {
+            floating.dx += dx;
+            floating.dy += dy;
+            refresh();
+        }
+    }
+
+    // Turn, reflect, or swap the colors of the selected cells.
+    function transformSelection(op) {
+        if (lift(false)) {
+            floating.cells = H.transformCells(floating.cells, op);
+            refresh();
+        }
+    }
+
+    function clearSelection() {
+        drop();
+        change(function (d) {
+            H.clearCells(d, selection);
+        });
+    }
+
+    // The clipboard is kept in the browser, so that cells can be pasted
+    // into another diagram, also after reloading the page.
+    var clipboard = null;
+    function storeClipboard(cells) {
+        clipboard = [];
+        cells.forEach(function (c, k) {
+            var p = H.unkey(k);
+            clipboard.push([p.x, p.y, c.holding, c.label, c.shade]);
+        });
+        try {
+            localStorage.setItem('hexwiki-editor-clipboard', JSON.stringify(clipboard));
+        } catch (e) {
+            // Not available, e.g., for files in some browsers.
+        }
+    }
+
+    function loadClipboard() {
+        var stored;
+        try {
+            stored = localStorage.getItem('hexwiki-editor-clipboard');
+            if (stored) {
+                clipboard = JSON.parse(stored);
+            }
+        } catch (e) {
+            // Keep what we have.
+        }
+        return clipboard;
+    }
+
+    function copySelection() {
+        var cells = floating ? H.takeCells(current(), selectedCells()) : H.takeCells(d, selection);
+        if (cells.size) {
+            storeClipboard(cells);
+            showStatus(hover);
+        }
+        return cells.size > 0;
+    }
+
+    function cutSelection() {
+        if (copySelection()) {
+            clearSelection();
+        }
+    }
+
+    // Paste the cells where they were copied from; they float, so that
+    // they can be moved to their place.
+    function pasteCells() {
+        var cells = new Map();
+        if (!loadClipboard() || !clipboard.length) {
+            return;
+        }
+        drop();
+        setTool('select');
+        clipboard.forEach(function (c) {
+            cells.set(H.key(c[0], c[1]), {
+                holding: c[2] === null ? undefined : c[2],
+                label: c[3] === null ? undefined : c[3],
+                shade: c[4] === null ? undefined : c[4]
+            });
+        });
+        snapshot();
+        floating = {cells: cells, dx: 0, dy: 0};
+        refresh();
+    }
+
+    // ------------------------------------------------------------------
     // Drawing.
 
     // What the canvas shows: the whole board, with the cells that are
     // not visible covered (see drawCanvas).
     function editView() {
-        var v = H.clone(d);
+        var v = H.clone(current());
         var all = H.rectangle(d.cols, d.rows);
         all.forEach(function (x, k) {
             v.visible.set(k, true);
@@ -2344,6 +2626,15 @@ if (typeof module !== 'undefined') {
                 }
             }
         }
+        // The selection.
+        selectedCells().forEach(function (x, k) {
+            var p = H.unkey(k);
+            overlay.appendChild(svgElement('path', {
+                d: hexPath(geometry.xy(p.y, p.x)),
+                fill: '#3b82f6', 'fill-opacity': '0.22', stroke: '#1d4ed8', 'stroke-width': '7',
+                'stroke-dasharray': floating ? '24,14' : 'none'
+            }));
+        });
         if (hover && hover.x < d.cols && hover.y < d.rows) {
             overlay.appendChild(svgElement('path', {
                 d: hexPath(geometry.xy(hover.y, hover.x)),
@@ -2383,7 +2674,7 @@ if (typeof module !== 'undefined') {
 
     // The diagram as on the wiki, with some text around it to show how
     // it floats.
-    function previewHtml() {
+    function previewHtml(d) {
         var text = '<span class="sample">' + new Array(5).join('Text of the wiki page, around the diagram. ') + '</span>';
         var board = H.render(d, 1, []);
         if (d.float === 'inline') {
@@ -2399,10 +2690,10 @@ if (typeof module !== 'undefined') {
         var markup;
         clearTimeout(writeTimer);
         writeTimer = null;
-        markup = H.write(d);
+        markup = H.write(current());
         output.value = markup;
         $('stats').textContent = markup.length + ' characters';
-        preview.innerHTML = previewHtml();
+        preview.innerHTML = previewHtml(current());
     }
 
     // Writing can take a moment on large boards, so it waits for a pause
@@ -2417,6 +2708,7 @@ if (typeof module !== 'undefined') {
         showSettings();
         scheduleWrite();
         showNote();
+        showStatus(hover);
     }
 
     function showNote() {
@@ -2569,6 +2861,23 @@ if (typeof module !== 'undefined') {
         return false;
     }
 
+    function selectionStatus(before) {
+        var n = selectedCells().size, out = 0;
+        if (!n) {
+            return '';
+        }
+        if (floating) {
+            selectedCells().forEach(function (v, k) {
+                var p = H.unkey(k);
+                if (p.x < 0 || p.x >= d.cols || p.y < 0 || p.y >= d.rows) {
+                    out++;
+                }
+            });
+        }
+        return (before ? ' · ' : '') + n + (n === 1 ? ' cell' : ' cells') + ' selected' +
+            (out ? ', ' + out + ' outside the board (dropped when put down)' : '');
+    }
+
     function showStatus(cell) {
         var k, label, text = '';
         if (cell) {
@@ -2586,6 +2895,7 @@ if (typeof module !== 'undefined') {
             text += (text ? ' · ' : '') + 'next move: ' + H.nextMove(d).number + ' ' +
                 (H.nextMove(d).color === H.RED ? 'red' : 'blue');
         }
+        text += selectionStatus(text);
         $('status').textContent = text;
     }
 
@@ -2600,6 +2910,10 @@ if (typeof module !== 'undefined') {
             document.activeElement.blur();
         }
         k = H.key(cell.x, cell.y);
+        if (tool === 'select') {
+            selectDown(cell, evt);
+            return;
+        }
         before = H.clone(d);
         drag = {mode: modeFor(k), done: new Map(), before: before, changed: false};
         drag.done.set(k, true);
@@ -2620,7 +2934,9 @@ if (typeof module !== 'undefined') {
             hover = cell;
             showStatus(cell);
         }
-        if (drag && cell) {
+        if (drag && drag.select && cell) {
+            selectMove(cell);
+        } else if (drag && cell) {
             k = H.key(cell.x, cell.y);
             if (!drag.done.has(k)) {
                 drag.done.set(k, true);
@@ -2634,8 +2950,54 @@ if (typeof module !== 'undefined') {
         }
     });
 
+    // With the Select tool: drag on the selection to move it (or a copy,
+    // with Alt), and elsewhere to select cells.
+    function selectDown(cell, evt) {
+        var k = H.key(cell.x, cell.y);
+        if (selectedCells().has(k)) {
+            drag = {select: 'move', start: cell, copy: evt.altKey,
+                dx: floating ? floating.dx : 0, dy: floating ? floating.dy : 0};
+        } else {
+            drop();
+            drag = {select: 'area', start: cell, base: evt.shiftKey ? selection : new Map()};
+            selection = new Map(drag.base);
+            H.parallelogram(cell, cell).forEach(function (v, k) {
+                selection.set(k, true);
+            });
+        }
+        canvas.setPointerCapture(evt.pointerId);
+        drawCanvas();
+        showStatus(hover);
+    }
+
+    function selectMove(cell) {
+        if (drag.select === 'move') {
+            if (cell.x === drag.start.x && cell.y === drag.start.y && !floating) {
+                return;
+            }
+            if (!lift(drag.copy)) {
+                return;
+            }
+            floating.dx = drag.dx + cell.x - drag.start.x;
+            floating.dy = drag.dy + cell.y - drag.start.y;
+        } else {
+            selection = new Map(drag.base);
+            H.parallelogram(drag.start, cell).forEach(function (v, k) {
+                selection.set(k, true);
+            });
+        }
+        drawCanvas();
+        showStatus(hover);
+    }
+
     function finishDrag() {
         if (!drag) {
+            return;
+        }
+        if (drag.select) {
+            drag = null;
+            refresh();
+            showStatus(hover);
             return;
         }
         if (drag.changed) {
@@ -2661,6 +3023,13 @@ if (typeof module !== 'undefined') {
     // Tools and buttons.
 
     function setTool(name) {
+        if (name !== 'select' && (selection.size || floating)) {
+            drop();
+            selection = new Map();
+            if (d) {
+                refresh();
+            }
+        }
         tool = name;
         document.querySelectorAll('button.tool').forEach(function (b) {
             b.classList.toggle('active', b.getAttribute('data-tool') === name);
@@ -2739,26 +3108,58 @@ if (typeof module !== 'undefined') {
             });
         });
     });
+    // These apply to the selection, if there is one, and otherwise to
+    // the whole board.
+    function hasSelection() {
+        return selectedCells().size > 0;
+    }
     $('rotate').addEventListener('click', function () {
-        change(H.rotate);
+        if (hasSelection()) {
+            transformSelection('180');
+        } else {
+            change(H.rotate);
+        }
     });
     $('left60').addEventListener('click', function () {
+        if (hasSelection()) {
+            transformSelection('ccw');
+            return;
+        }
         change(function (d) {
             return H.rotate60(d, -1);
         });
     });
     $('right60').addEventListener('click', function () {
+        if (hasSelection()) {
+            transformSelection('cw');
+            return;
+        }
         change(function (d) {
             return H.rotate60(d, 1);
         });
     });
     $('reflect').addEventListener('click', function () {
-        change(H.reflect);
+        if (hasSelection()) {
+            transformSelection('mirror');
+        } else {
+            change(H.reflect);
+        }
     });
     $('swap').addEventListener('click', function () {
-        change(H.swapColors);
+        if (hasSelection()) {
+            transformSelection('swap');
+        } else {
+            change(H.swapColors);
+        }
     });
+    $('copy-cells').addEventListener('click', copySelection);
+    $('cut-cells').addEventListener('click', cutSelection);
+    $('paste-cells').addEventListener('click', pasteCells);
     $('clear').addEventListener('click', function () {
+        if (hasSelection()) {
+            clearSelection();
+            return;
+        }
         change(function (d) {
             d.holdings = new Map();
             d.labels = new Map();
@@ -2814,12 +3215,25 @@ if (typeof module !== 'undefined') {
     // Keyboard shortcuts, except while typing.
     document.addEventListener('keydown', function (evt) {
         var target = evt.target.tagName;
-        var keys = {r: 'red', b: 'blue', m: 'move', l: 'label', s: 'shade', v: 'visible', e: 'erase'};
+        var keys = {r: 'red', b: 'blue', m: 'move', l: 'label', s: 'shade', v: 'visible', e: 'erase', x: 'select'};
+        var arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+        var k = evt.key.length === 1 ? evt.key.toLowerCase() : evt.key;
         if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && target !== 'TEXTAREA' && target !== 'INPUT') {
-            if (evt.key === 'z' && !evt.shiftKey) {
+            if (k === 'z' && !evt.shiftKey) {
                 undo();
-            } else if (evt.key === 'y' || (evt.key === 'Z' || evt.key === 'z') && evt.shiftKey) {
+            } else if (k === 'y' || k === 'z' && evt.shiftKey) {
                 redo();
+            } else if (k === 'c' && hasSelection()) {
+                copySelection();
+            } else if (k === 'x' && hasSelection()) {
+                cutSelection();
+            } else if (k === 'v') {
+                pasteCells();
+            } else if (k === 'a') {
+                drop();
+                setTool('select');
+                selection = H.rectangle(d.cols, d.rows);
+                refresh();
             } else {
                 return;
             }
@@ -2829,6 +3243,23 @@ if (typeof module !== 'undefined') {
         if (evt.ctrlKey || evt.metaKey || evt.altKey || target === 'TEXTAREA' || target === 'INPUT' ||
                 target === 'SELECT') {
             return;
+        }
+        if (hasSelection()) {
+            if (arrows[k]) {
+                moveSelection(arrows[k][0], arrows[k][1]);
+                evt.preventDefault();
+                return;
+            }
+            if (k === 'Delete' || k === 'Backspace') {
+                clearSelection();
+                evt.preventDefault();
+                return;
+            }
+            if (k === 'Escape' || k === 'Enter') {
+                deselect();
+                evt.preventDefault();
+                return;
+            }
         }
         if (keys[evt.key]) {
             setTool(keys[evt.key]);
@@ -2845,8 +3276,10 @@ if (typeof module !== 'undefined') {
 
     function load(diagram, warnings) {
         if (d) {
+            drop();
             snapshot();
         }
+        selection = new Map();
         d = diagram;
         $('warnings').textContent = warnings && warnings.length ? 'Warnings: ' + warnings.join('; ') : '';
         refresh();
