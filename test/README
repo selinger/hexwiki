@@ -41,3 +41,9 @@ refs_test.js PAGE.html
     Test links to cells and frames ({{cell}} and {{frame}}). PAGE.html
     must be produced by render.php from frames.json, without --frames,
     with hexboard.js and hexboard.css included via --foot.
+
+gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
+    Test the core of the diagram editor (../board_gui.html): it must
+    render every diagram exactly as hexboard.php does, and the markup
+    it writes for a diagram must render the same as the original.
+    Uses gui_ref.php. Requires php and node.

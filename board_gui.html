@@ -1,0 +1,1855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HexWiki diagram editor</title>
+<style>
+body {
+    font: 14px/1.45 sans-serif;
+    margin: 1em 2em;
+    max-width: 70em;
+}
+h1 {
+    font-size: 1.5em;
+    margin: 0 0 0.5em 0;
+}
+textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: 12px/1.4 monospace;
+}
+.row {
+    margin: 0.5em 0;
+}
+#preview {
+    margin: 1em 0;
+    min-height: 2em;
+}
+#warnings {
+    color: #b00;
+}
+#stats {
+    color: #555;
+    font-size: 12px;
+}
+</style>
+</head>
+<body>
+<h1>HexWiki diagram editor</h1>
+
+<p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram below. The
+editor shows the diagram and its <code>&lt;hexboard&gt;</code> markup, which can be
+copied into a wiki page.</p>
+
+<div class="row">
+<textarea id="input" rows="8" spellcheck="false"></textarea>
+</div>
+<div class="row">
+<button id="new">New board</button>
+<label>Size: <input id="size" value="5x5" size="6"></label>
+</div>
+<div id="preview"></div>
+<div id="warnings"></div>
+<div class="row">
+<textarea id="output" rows="6" spellcheck="false" readonly></textarea>
+</div>
+<div class="row">
+<button id="copy">Copy markup</button>
+<span id="stats"></span>
+</div>
+
+<script id="hexdiagram">
+// The core of the diagram editor: a model of a diagram, a parser for
+// <hexboard> and <hex> tags, a renderer, and a writer that turns a
+// diagram back into compact <hexboard> markup. The parser and the
+// renderer mirror hexboard.php exactly (test/gui_test.js checks this
+// against hexboard.php), so that the editor shows what the wiki
+// shows. This script has no dependencies, and also runs in node.
+
+var HexDiagram = (function () {
+    'use strict';
+
+    // ------------------------------------------------------------------
+    // Cells and sets of cells.
+
+    var MAX_ROWS = 26;
+    var MAX_COLS = 26;
+
+    // Board contents (Board::BLANK etc. in hexboard.php).
+    var BLANK = 0, RED = 1, BLUE = 2, SHADING = 3;
+    // Shades.
+    var SHADE_NONE = 0, SHADE_GRAY = 1, SHADE_RED = 2, SHADE_BLUE = 3;
+    // Coordinates.
+    var NONE = 0, PARTIAL = 1, FULL = 2;
+
+    // Cells are points (x,y), where x is the column and y the row, both
+    // zero-based: a1 = (0,0), b1 = (1,0), a2 = (0,1). Sets and maps of
+    // cells are Maps keyed by "x,y", which, like PHP arrays, remember
+    // the order of insertion.
+    function key(x, y) {
+        return x + ',' + y;
+    }
+
+    function unkey(k) {
+        var i = k.indexOf(',');
+        return {x: Number(k.slice(0, i)), y: Number(k.slice(i + 1))};
+    }
+
+    function colToString(x) {
+        if (x < 0) {
+            return '!' + colToString(-1 - x);
+        } else if (x < 26) {
+            return String.fromCharCode(97 + x);
+        }
+        return colToString(Math.floor(x / 26) - 1) + colToString(x % 26);
+    }
+
+    function cellName(x, y) {
+        return colToString(x) + (y + 1);
+    }
+
+    // Point::fromCellName(): letters a-z, then digits, nothing else.
+    function fromCellName(s) {
+        var m = /^([a-z]+)([0-9]+)$/.exec(s);
+        var i, acc;
+        if (!m) {
+            return null;
+        }
+        acc = -1;
+        for (i = 0; i < m[1].length; i++) {
+            acc = (acc + 1) * 26 + m[1].charCodeAt(i) - 97;
+        }
+        return {x: acc, y: phpIntval(m[2]) - 1};
+    }
+
+    // PHP's intval() of a string: an optional sign and leading digits,
+    // after leading whitespace; 0 if there are none.
+    function phpIntval(s) {
+        var m = /^[ \t\n\r\v\f]*([+-]?[0-9]+)/.exec(String(s));
+        return m ? parseInt(m[1], 10) : 0;
+    }
+
+    function rectangle(w, h) {
+        var set = new Map();
+        var x, y;
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                set.set(key(x, y), true);
+            }
+        }
+        return set;
+    }
+
+    function floorDiv(a, b) {
+        return Math.floor(a / b);
+    }
+
+    // PointSet::add_line().
+    function addLine(set, p0, p1) {
+        if (p0.x < p1.x) {
+            lineX(set, p0, p1);
+        } else if (p1.x < p0.x) {
+            lineX(set, p1, p0);
+        } else if (p0.y < p1.y) {
+            lineY(set, p0, p1);
+        } else if (p1.y < p0.y) {
+            lineY(set, p1, p0);
+        } else {
+            set.set(key(p0.x, p0.y), true);
+        }
+    }
+
+    function lineX(set, p0, p1) {
+        var dx = p1.x - p0.x, dy = p1.y - p0.y;
+        var x;
+        for (x = p0.x; x <= p1.x; x++) {
+            if (dy * (x - p0.x) % dx === 0) {
+                set.set(key(x, p0.y + floorDiv((x - p0.x) * dy, dx)), true);
+            }
+        }
+    }
+
+    function lineY(set, p0, p1) {
+        var dx = p1.x - p0.x, dy = p1.y - p0.y;
+        var y;
+        for (y = p0.y; y <= p1.y; y++) {
+            if (dx * (y - p0.y) % dy === 0) {
+                set.set(key(p0.x + floorDiv((y - p0.y) * dx, dy), y), true);
+            }
+        }
+    }
+
+    function multiline(path) {
+        var set = new Map();
+        var i;
+        if (path.length === 0) {
+            return set;
+        }
+        set.set(key(path[0].x, path[0].y), true);
+        for (i = 1; i < path.length; i++) {
+            addLine(set, path[i - 1], path[i]);
+        }
+        return set;
+    }
+
+    // PointSet::fill(): the cells inside or on the polygon, by the
+    // non-zero winding number rule.
+    function fill(path) {
+        var stroke = new Map();
+        var diff = new Map();
+        var last, i, p, xmin, xmax, ymin, ymax, x, y, w, k, q;
+        if (path.length === 0) {
+            return stroke;
+        }
+        last = path[path.length - 1];
+        for (i = 0; i < path.length; i++) {
+            p = path[i];
+            addLine(stroke, last, p);
+            if (last.y <= p.y) {
+                fillLine(diff, -1, last, p);
+            } else {
+                fillLine(diff, 1, p, last);
+            }
+            last = p;
+        }
+        xmin = xmax = ymin = ymax = null;
+        diff.forEach(function (v, k) {
+            var q = unkey(k);
+            if (xmin === null || q.x < xmin) { xmin = q.x; }
+            if (xmax === null || q.x > xmax) { xmax = q.x; }
+            if (ymin === null || q.y < ymin) { ymin = q.y; }
+            if (ymax === null || q.y > ymax) { ymax = q.y; }
+        });
+        if (xmin === null) {
+            return stroke;
+        }
+        for (y = ymin; y <= ymax; y++) {
+            w = 0;
+            for (x = xmin; x < xmax; x++) {
+                k = key(x, y);
+                w += diff.get(k) || 0;
+                if (w !== 0) {
+                    stroke.set(k, true);
+                }
+            }
+        }
+        return stroke;
+    }
+
+    function fillLine(diff, w, p0, p1) {
+        var dx = p1.x - p0.x, dy = p1.y - p0.y;
+        var y, k;
+        for (y = p0.y; y < p1.y; y++) {
+            k = key(floorDiv((y - p0.y) * dx, dy) + p0.x + 1, y);
+            diff.set(k, (diff.get(k) || 0) + w);
+        }
+    }
+
+    function union(a, b) {
+        b.forEach(function (v, k) { a.set(k, true); });
+    }
+
+    function difference(a, b) {
+        b.forEach(function (v, k) { a.delete(k); });
+    }
+
+    // ------------------------------------------------------------------
+    // Set expressions (class SetExpression in hexboard.php).
+
+    function isSpace(c) {
+        return c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
+    }
+
+    function tokenize(text, log) {
+        var tokens = [];
+        var c, i, n, m, d, depth, cell;
+        text = String(text);
+        for (;;) {
+            i = 0;
+            while (i < text.length && (isSpace(text[i]) || text[i] === ',')) {
+                i++;
+            }
+            text = text.slice(i);
+            c = text.charAt(0);
+            if (text === '') {
+                return tokens;
+            } else if (text.slice(0, 2) === '--') {
+                text = text.slice(2);
+                tokens.push({type: 'line', text: '--'});
+            } else if (c === '+') {
+                text = text.slice(1);
+                tokens.push({type: 'plus', text: '+'});
+            } else if (c === '-') {
+                text = text.slice(1);
+                tokens.push({type: 'minus', text: '-'});
+            } else if (c === '(') {
+                depth = 0;
+                for (n = 0; n < text.length; n++) {
+                    d = text[n];
+                    if (d === '(') {
+                        depth++;
+                    } else if (d === ')') {
+                        depth--;
+                    }
+                    if (depth === 0) {
+                        break;
+                    }
+                }
+                if (depth !== 0) {
+                    text = text.slice(1);
+                    tokens.push({type: 'error', value: 'Unclosed parenthesis'});
+                } else {
+                    tokens.push({type: 'bracket', value: text.slice(1, n), text: text.slice(0, n + 1)});
+                    text = text.slice(n + 1);
+                }
+            } else if ((m = /^[a-z]+[1-9][0-9]*/.exec(text))) {
+                cell = fromCellName(m[0]);
+                text = text.slice(m[0].length);
+                if (cell.x < 0 || cell.x >= MAX_COLS || cell.y < 0 || cell.y >= MAX_ROWS) {
+                    tokens.push({type: 'error', value: 'Invalid cell name: ' + m[0]});
+                } else {
+                    tokens.push({type: 'cell', value: cell, text: m[0]});
+                }
+            } else if ((m = /^[a-zA-Z]+/.exec(text))) {
+                text = text.slice(m[0].length);
+                tokens.push({type: 'keyword', value: m[0], text: m[0]});
+            } else {
+                text = text.slice(1);
+                tokens.push({type: 'error', value: "Illegal character: '" + c + "'"});
+            }
+        }
+    }
+
+    // Parse a set expression, for a board of the given size.
+    function parseSet(text, width, height, log) {
+        var tokens = tokenize(text, log);
+        var len = tokens.length;
+        var set = new Map();
+        var op = 'union';
+        var i, tok, points, set1, kw;
+        function apply(s) {
+            if (op === 'union') {
+                union(set, s);
+            } else {
+                difference(set, s);
+            }
+        }
+        if (len > 0 && tokens[0].type === 'minus') {
+            set = rectangle(width, height);
+        }
+        for (i = 0; i < len; i++) {
+            tok = tokens[i];
+            switch (tok.type) {
+            case 'plus':
+                op = 'union';
+                break;
+            case 'minus':
+                op = 'difference';
+                break;
+            case 'line':
+                log.push('Unexpected symbol: --');
+                break;
+            case 'cell':
+                points = [tok.value];
+                while (i + 2 < len && tokens[i + 1].type === 'line' && tokens[i + 2].type === 'cell') {
+                    points.push(tokens[i + 2].value);
+                    i += 2;
+                }
+                apply(multiline(points));
+                break;
+            case 'bracket':
+                apply(parseSet(tok.value, width, height, log));
+                break;
+            case 'keyword':
+                kw = tok.value;
+                if (kw === 'all') {
+                    apply(rectangle(width, height));
+                } else if (kw === 'none') {
+                    apply(new Map());
+                } else if (kw === 'line' || kw === 'area') {
+                    if (i + 1 >= len || tokens[i + 1].type !== 'bracket') {
+                        log.push("keyword '" + kw + "' needs an argument");
+                        break;
+                    }
+                    points = parseCellList(tokens[i + 1].value, log);
+                    apply(kw === 'line' ? multiline(points) : fill(points));
+                    i++;
+                } else {
+                    log.push('Unknown keyword: ' + kw);
+                }
+                break;
+            case 'error':
+                log.push(tok.value);
+                break;
+            }
+        }
+        return set;
+    }
+
+    function parseCellList(text, log) {
+        var tokens = tokenize(text, log);
+        var cells = [];
+        tokens.forEach(function (tok) {
+            if (tok.type === 'cell') {
+                cells.push(tok.value);
+            } else if (tok.type === 'error') {
+                log.push(tok.value);
+            } else if (tok.type === 'bracket') {
+                log.push("Unexpected: '(', expecting cell name");
+            } else {
+                log.push("Unexpected: '" + tok.text + "', expecting cell name");
+            }
+        });
+        return cells;
+    }
+
+    // ------------------------------------------------------------------
+    // Diagrams.
+
+    // A diagram, as hexboard.php's Board: rows, cols, visible (a set),
+    // edges {left, right, top, bottom: true}, coords {left, right, top,
+    // bottom: PARTIAL or FULL}, holdings (RED, BLUE, or BLANK), labels,
+    // shading (maps), float, play, tomove (RED, BLUE, or null), name.
+    // Labels are numbers, single letters, "star", "plus", "minus", or
+    // "arrow0" to "arrow11"; "", 0, and "0" mean no label.
+    function Diagram(rows, cols) {
+        this.rows = rows;
+        this.cols = cols;
+        this.visible = rectangle(cols, rows);
+        this.edges = {left: true, right: true, top: true, bottom: true};
+        this.coords = {left: PARTIAL, top: PARTIAL};
+        this.holdings = new Map();
+        this.labels = new Map();
+        this.shading = new Map();
+        this.float = '';
+        this.play = true;
+        this.tomove = null;
+        this.name = null;
+        // Attributes and body text that the editor does not handle
+        // (yet), such as frames, kept as they are.
+        this.extra = {};
+        this.body = '';
+    }
+
+    function noLabel(label) {
+        return label === undefined || label === '' || label === 0 || label === '0';
+    }
+
+    // Board::toMove(): whose turn it is (a heuristic, unless tomove is
+    // given).
+    Diagram.prototype.toMove = function () {
+        var self = this;
+        var highest = null, player = null, red = 0, blue = 0;
+        var redEdges, blueEdges;
+        if (this.tomove !== null) {
+            return this.tomove;
+        }
+        this.visible.forEach(function (v, k) {
+            var piece = self.holdings.get(k) || BLANK;
+            var label = self.labels.has(k) ? self.labels.get(k) : '';
+            var n;
+            if ((piece !== RED && piece !== BLUE) || !/^[1-9][0-9]*$/.test(String(label))) {
+                return;
+            }
+            n = parseInt(String(label), 10);
+            if (highest === null || n > highest) {
+                highest = n;
+                player = piece;
+            } else if (n === highest && piece !== player) {
+                player = null;
+            }
+        });
+        if (player !== null) {
+            return player === RED ? BLUE : RED;
+        }
+        redEdges = this.edges.top || this.edges.bottom;
+        blueEdges = this.edges.left || this.edges.right;
+        if (redEdges && !blueEdges) {
+            return BLUE;
+        }
+        if (blueEdges && !redEdges) {
+            return RED;
+        }
+        this.visible.forEach(function (v, k) {
+            var piece = self.holdings.get(k);
+            if (piece === RED) {
+                red++;
+            } else if (piece === BLUE) {
+                blue++;
+            }
+        });
+        return red > blue ? BLUE : RED;
+    };
+
+    // ------------------------------------------------------------------
+    // Parsing of tags.
+
+    // MediaWiki normalizes whitespace in attribute values, and decodes
+    // character references.
+    function normalizeAttribute(value) {
+        return decodeEntities(String(value).replace(/[\t\r\n ]+/g, ' ').trim());
+    }
+
+    function decodeEntities(s) {
+        var named = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0'};
+        return s.replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);/g, function (all, e) {
+            if (e[0] === '#') {
+                var n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+                return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
+            }
+            return named.hasOwnProperty(e) ? named[e] : all;
+        });
+    }
+
+    // Find the <hexboard> and <hex> tags in a piece of wiki text.
+    // Returns a list of {tag, args, input, text}.
+    function findTags(text) {
+        var re = /<(hexboard|hex)\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+        var attrRe = /(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+        var out = [];
+        var m, a, args, input, end, val, stop;
+        while ((m = re.exec(text))) {
+            args = {};
+            attrRe.lastIndex = 0;
+            while ((a = attrRe.exec(m[2]))) {
+                val = a[2] !== undefined ? a[2] : a[3] !== undefined ? a[3] : a[4];
+                args[a[1].toLowerCase()] = val;
+            }
+            input = '';
+            stop = re.lastIndex;
+            if (!m[3]) {
+                end = text.indexOf('</' + m[1] + '>', re.lastIndex);
+                if (end >= 0) {
+                    input = text.slice(re.lastIndex, end);
+                    stop = end + m[1].length + 3;
+                    re.lastIndex = stop;
+                }
+            }
+            out.push({tag: m[1], args: args, input: input, text: text.slice(m.index, stop)});
+        }
+        return out;
+    }
+
+    // hexboardNewTag(): parse the attributes (already normalized) and
+    // body of a <hexboard> tag. Returns {diagram, warnings}.
+    function parseHexboard(args, input) {
+        var log = [];
+        var size = args.size !== undefined ? String(args.size) : '';
+        var parts = size.split('x');
+        var rows, cols, d, s, edges, coords, val, a;
+        if (parts.length >= 2) {
+            rows = phpIntval(parts[0]);
+            cols = phpIntval(parts[1]);
+        } else {
+            rows = cols = phpIntval(parts[0]);
+        }
+        rows = Math.max(0, Math.min(MAX_ROWS, rows));
+        cols = Math.max(0, Math.min(MAX_COLS, cols));
+        d = new Diagram(rows, cols);
+
+        s = args.visible !== undefined ? String(args.visible) : '';
+        if (s.trim() === '') {
+            s = 'all';
+        }
+        d.visible = parseSet(s, cols, rows, log);
+
+        s = args.edges !== undefined ? String(args.edges) : '';
+        if (s.trim() === '') {
+            s = 'all';
+        }
+        edges = {};
+        s.split(' ').forEach(function (w) {
+            if (w === '') {
+                return;
+            } else if (w === 'hide' || w === 'none') {
+                edges = {};
+            } else if (w === 'all' || w === 'show') {
+                edges = {left: true, right: true, top: true, bottom: true};
+            } else if (w === 'left' || w === 'right' || w === 'top' || w === 'bottom') {
+                edges[w] = true;
+            } else {
+                log.push('Unknown keyword in coords: ' + w);
+            }
+        });
+        d.edges = edges;
+
+        s = args.coords !== undefined ? String(args.coords) : '';
+        if (s.trim() === '') {
+            s = 'top left';
+        }
+        coords = {};
+        val = PARTIAL;
+        s.split(' ').forEach(function (w) {
+            if (w === '') {
+                return;
+            } else if (w === 'hide' || w === 'none') {
+                coords = {};
+            } else if (w === 'show') {
+                coords.left = val;
+                coords.top = val;
+            } else if (w === 'partial') {
+                val = PARTIAL;
+            } else if (w === 'full') {
+                val = FULL;
+            } else if (w === 'all') {
+                coords.left = coords.right = coords.top = coords.bottom = val;
+            } else if (w === 'left' || w === 'right' || w === 'top' || w === 'bottom') {
+                coords[w] = val;
+            } else {
+                log.push('Unknown keyword in coords: ' + w);
+            }
+        });
+        d.coords = coords;
+
+        applyContents(args.contents !== undefined ? String(args.contents) : '', d, log);
+
+        s = args.float;
+        d.float = s === 'left' || s === 'right' || s === 'inline' ? s : '';
+
+        s = args.play !== undefined ? String(args.play).trim() : '';
+        if (s === '' || s === 'on') {
+            d.play = true;
+        } else if (s === 'off') {
+            d.play = false;
+        } else {
+            log.push('Unknown value for play: ' + args.play);
+        }
+
+        s = args.tomove !== undefined ? String(args.tomove).trim() : '';
+        if (s === 'red') {
+            d.tomove = RED;
+        } else if (s === 'blue') {
+            d.tomove = BLUE;
+        } else if (s !== '') {
+            log.push('Unknown value for tomove: ' + args.tomove);
+        }
+
+        s = args.name !== undefined ? String(args.name).trim() : '';
+        if (s !== '') {
+            if (/^[A-Za-z0-9_.-]+$/.test(s) && s !== 'above' && s !== 'below') {
+                d.name = s;
+            } else {
+                log.push('Invalid name: ' + s);
+            }
+        }
+
+        // Keep what the editor does not handle yet.
+        for (a in args) {
+            if (args.hasOwnProperty(a) && ['size', 'visible', 'edges', 'coords', 'contents',
+                    'float', 'play', 'tomove', 'name'].indexOf(a) < 0) {
+                d.extra[a] = String(args[a]);
+            }
+        }
+        d.body = input || '';
+        return {diagram: d, warnings: log};
+    }
+
+    // Split on spaces that are not inside parentheses.
+    function splitBracketed(s) {
+        var out = [];
+        var cur = 0, depth = 0, i;
+        for (i = 0; i < s.length; i++) {
+            if (depth === 0 && s[i] === ' ') {
+                out.push(s.slice(cur, i));
+                cur = i + 1;
+            } else if (s[i] === '(') {
+                depth++;
+            } else if (depth > 0 && s[i] === ')') {
+                depth--;
+            }
+        }
+        out.push(s.slice(cur));
+        return out;
+    }
+
+    var LABEL_SYMBOLS = {
+        '*': 'star', '+': 'plus', '-': 'minus',
+        '\u2191': 'arrow0', '\u2197': 'arrow2', '\u2192': 'arrow3', '\u2198': 'arrow4',
+        '\u2193': 'arrow6', '\u2199': 'arrow8', '\u2190': 'arrow9', '\u2196': 'arrow10'
+    };
+
+    function extractCell(s) {
+        var parts = s.split(':');
+        return parts.length === 1 ? parts[0] : parts[1];
+    }
+
+    function extractLabel(s, log) {
+        var parts = s.split(':');
+        var label, m;
+        if (parts.length === 1) {
+            return 0;
+        }
+        label = parts[0];
+        if (LABEL_SYMBOLS.hasOwnProperty(label)) {
+            return LABEL_SYMBOLS[label];
+        } else if (/^[a-zA-Z]$/.test(label)) {
+            return label;
+        } else if (/^[0-9]+$/.test(label)) {
+            return parseInt(label, 10);
+        } else if ((m = /^arrow\(([0-9]+)\)$/.exec(label))) {
+            return 'arrow' + (parseInt(m[1], 10) % 12);
+        } else if (label === '') {
+            return '';
+        }
+        log.push('Invalid label: ' + label);
+        return '';
+    }
+
+    function extractShade(s, log) {
+        var parts = s.split(':');
+        if (parts.length === 1) {
+            return SHADE_GRAY;
+        }
+        switch (parts[0]) {
+        case 'none':
+            return SHADE_NONE;
+        case 'gray':
+        case 'grey':
+            return SHADE_GRAY;
+        case 'red':
+            return SHADE_RED;
+        case 'blue':
+            return SHADE_BLUE;
+        }
+        log.push('Unknown shading: ' + parts[0]);
+        return SHADE_GRAY;
+    }
+
+    // hexboard_apply_contents().
+    function applyContents(text, d, log) {
+        var value = BLANK;
+        splitBracketed(text).forEach(function (s) {
+            var set, shade, label;
+            if (s === '') {
+                return;
+            } else if (s === 'R') {
+                value = RED;
+            } else if (s === 'B') {
+                value = BLUE;
+            } else if (s === 'E') {
+                value = BLANK;
+            } else if (s === 'S') {
+                value = SHADING;
+            } else if (value === SHADING) {
+                set = parseSet(extractCell(s), d.cols, d.rows, log);
+                shade = extractShade(s, log);
+                set.forEach(function (v, k) {
+                    d.shading.set(k, shade);
+                });
+            } else {
+                set = parseSet(extractCell(s), d.cols, d.rows, log);
+                label = extractLabel(s, log);
+                set.forEach(function (v, k) {
+                    d.holdings.set(k, value);
+                    d.labels.set(k, label);
+                });
+            }
+        });
+    }
+
+    // hexboardOldTag(): parse the body of an old <hex> tag.
+    function parseHex(input) {
+        var log = [];
+        var rows = 0, cols = 0;
+        var holdings = new Map(), labels = new Map();
+        var coords = {};
+        var currentMove = 1, numbered = false, player = RED, alternate = true, nOn = false;
+        var parts = String(input).replace(/[\n\t,]/g, ' ').split(' ');
+        var d;
+
+        function moveNumber(s) {
+            var m = /^[0-9]*/.exec(s);
+            return m[0] === '' ? 0 : parseInt(m[0], 10);
+        }
+        function afterNumber(s) {
+            return s.replace(/^[0-9]*/, '');
+        }
+        function put(name, holding, label) {
+            var p = fromCellName(name);
+            if (p === null) {
+                log.push('Invalid cell name: ' + name);
+            } else {
+                holdings.set(key(p.x, p.y), holding);
+                labels.set(key(p.x, p.y), label);
+            }
+        }
+        function stone(rest, holding) {
+            var n = moveNumber(rest);
+            if (nOn) {
+                n = currentMove++;
+            }
+            put(afterNumber(rest), holding, n);
+        }
+        function mark(name, label) {
+            var p = fromCellName(name);
+            if (p === null) {
+                log.push('Invalid cell name: ' + name);
+            } else {
+                holdings.delete(key(p.x, p.y));
+                labels.set(key(p.x, p.y), label);
+            }
+        }
+
+        parts.forEach(function (part) {
+            var first, rest, m, row, contents, i, len, ch, n;
+            if (!part || part === '0') {
+                return;
+            }
+            first = part[0];
+            rest = part.slice(1);
+            if (first === 'R') {
+                if (rows === 0) {
+                    rows = phpIntval(rest);
+                } else {
+                    stone(rest, RED);
+                }
+            } else if (first === 'C') {
+                cols = phpIntval(rest);
+            } else if (first === 'V') {
+                stone(rest, RED);
+            } else if (first === 'H' || first === 'B') {
+                stone(rest, BLUE);
+            } else if (first === 'S' || first === '*') {
+                mark(rest, 'star');
+            } else if (first === 'P' || first === '+') {
+                mark(rest, 'plus');
+            } else if (part === 'MH' || part === 'MB') {
+                player = BLUE;
+            } else if (part === 'MV' || part === 'MR') {
+                player = RED;
+            } else if (first === 'M') {
+                n = moveNumber(rest);
+                if (n) {
+                    currentMove = n;
+                }
+                put(afterNumber(rest), player, currentMove);
+                currentMove++;
+                player = player === RED ? BLUE : RED;
+            } else if (part === 'numbered') {
+                numbered = true;
+            } else if (part === 'unnumbered') {
+                numbered = false;
+            } else if (part === 'N:on') {
+                nOn = true;
+            } else if (part === 'N:off') {
+                nOn = false;
+            } else if (part === 'red') {
+                player = RED;
+                alternate = false;
+            } else if (part === 'blue') {
+                player = BLUE;
+                alternate = false;
+            } else if (part === 'play') {
+                alternate = true;
+            } else if (/^[a-z]$/.test(first) && part.length <= 3) {
+                put(part, player, numbered ? currentMove : '');
+                if (numbered) {
+                    currentMove++;
+                }
+                if (alternate) {
+                    player = 3 - player;
+                }
+            } else if ((m = /^([0-9]+):([\s\S]*)/.exec(part))) {
+                row = phpIntval(m[1]) - 1;
+                contents = m[2] && m[2] !== '0' ? m[2] : '';
+                len = Math.min(contents.length, MAX_COLS);
+                for (i = 0; i < len; i++) {
+                    ch = contents[i];
+                    holdings.set(key(i, row), ch === 'R' || ch === 'V' ? RED : ch === 'B' || ch === 'H' ? BLUE : BLANK);
+                    labels.set(key(i, row), ch === '*' || ch === 'S' ? 'star' : ch === '+' || ch === 'P' ? 'plus' : '');
+                }
+            } else if (part === 'Q1' || part === 'labels') {
+                coords = {left: PARTIAL, top: PARTIAL};
+            } else if (part === 'Q0') {
+                coords = {};
+            } else {
+                log.push('Unrecognized token: ' + part);
+            }
+        });
+
+        rows = Math.max(0, Math.min(MAX_ROWS, rows));
+        cols = Math.max(0, Math.min(MAX_COLS, cols));
+        d = new Diagram(rows, cols);
+        d.coords = coords;
+        d.holdings = holdings;
+        d.labels = labels;
+        return {diagram: d, warnings: log};
+    }
+
+    // Parse one tag, as found by findTags().
+    function parseTag(tag) {
+        var args = {};
+        var a;
+        if (tag.tag === 'hex') {
+            return parseHex(tag.input);
+        }
+        for (a in tag.args) {
+            if (tag.args.hasOwnProperty(a)) {
+                args[a] = normalizeAttribute(tag.args[a]);
+            }
+        }
+        return parseHexboard(args, tag.input);
+    }
+
+    // ------------------------------------------------------------------
+    // Rendering (class T_SVG in hexboard.php). The output is the HTML
+    // that hexboard.php generates for the diagram, with id as the
+    // number of the diagram on the page.
+
+    var SHADE_COLORS = {1: '#c8c8c8', 2: '#ffc4c0', 3: '#c0d8ff'};
+
+    function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function Renderer(d) {
+        var minrow = null, maxrow = null, mincol = null, maxcol = null, minx = null, maxx = null;
+        var self = this;
+        this.d = d;
+        d.visible.forEach(function (v, k) {
+            var p = unkey(k);
+            var xoff = 2 * p.x + p.y;
+            if (minrow === null || p.y < minrow) { minrow = p.y; }
+            if (maxrow === null || p.y > maxrow) { maxrow = p.y; }
+            if (mincol === null || p.x < mincol) { mincol = p.x; }
+            if (maxcol === null || p.x > maxcol) { maxcol = p.x; }
+            if (minx === null || xoff < minx) { minx = xoff; }
+            if (maxx === null || xoff > maxx) { maxx = xoff; }
+        });
+        if (minrow === null) {
+            minrow = maxrow = mincol = maxcol = minx = maxx = 0;
+        }
+        this.minrow = minrow;
+        this.maxrow = maxrow;
+        this.mincol = mincol;
+        this.maxcol = maxcol;
+        if (d.coords.left === FULL) {
+            minx = 2 * mincol + minrow;
+        }
+        if (d.coords.right === FULL) {
+            maxx = 2 * maxcol + maxrow;
+        }
+        var bboxWid = 71 * (maxx - minx + 2);
+        var bboxHgt = 123 * (maxrow - minrow + 1) + 41;
+        var west = 33 + (d.coords.left ? 71 : 0);
+        var north = 33 + (d.coords.top ? 47 : 0);
+        var east = 33 + (d.coords.right ? 71 : 0);
+        var south = 33 + (d.coords.bottom ? 47 : 0);
+        this.x0 = west - 71 * minx;
+        this.y0 = north - 123 * minrow;
+        this.viewWid = bboxWid + west + east;
+        this.viewHgt = bboxHgt + north + south;
+        this.svgWid = Math.floor((this.viewWid * 38 + 71) / 142);
+        this.svgHgt = Math.floor((this.viewHgt * 38 + 71) / 142);
+        self = null;
+    }
+
+    Renderer.prototype.xy = function (row, col) {
+        return {x: 71 * (2 * col + row) + this.x0 + 71, y: 123 * row + this.y0 + 82};
+    };
+
+    Renderer.prototype.isVisible = function (col, row) {
+        return this.d.visible.has(key(col, row));
+    };
+
+    var STYLE = '<style>' +
+        '  .edgepath  { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:30; }' +
+        '  .bodypath  { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:5; stroke:black; }' +
+        '  .horizcirc { fill:blue; stroke:black; stroke-width:5; }' +
+        '  .vertcirc { fill:red; stroke:black; stroke-width:5; }' +
+        '  .circlabel { fill:white; stroke:none; font-family:Helvetica,sans-serif; font-weight:bold; text-anchor:middle; }' +
+        '  .letterlabel { fill:black; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }' +
+        '  .ilabel { fill:black; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:middle; }' +
+        '  .llabel { fill:black; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:end; }' +
+        '  .rlabel { fill:black; stroke:none; font-family:Helvetica,sans-serif; font-weight:normal; text-anchor:start; }' +
+        '</style>';
+
+    var EDGE_DEFS = (function () {
+        var clip0x = 'M0,0h-71h-2.5v-123h2.5h71';
+        var clip1x = 'M0,0v1l-213,-123v-1h213';
+        var clipx0 = 'h71h2.5v123h-2.5z';
+        var clipx1 = 'h71v1l-71,123z';
+        var path = 'M-71,-41l71,-41l71,41';
+        return '<clipPath id="clip00"><path d="' + clip0x + clipx0 + '"/></clipPath>' +
+            '<clipPath id="clip01"><path d="' + clip0x + clipx1 + '"/></clipPath>' +
+            '<clipPath id="clip10"><path d="' + clip1x + clipx0 + '"/></clipPath>' +
+            '<clipPath id="clip11"><path d="' + clip1x + clipx1 + '"/></clipPath>' +
+            '<path id="edge00" class="edgepath" style="clip-path:url(#clip00);" d="' + path + '"/>' +
+            '<path id="edge01" class="edgepath" style="clip-path:url(#clip01);" d="' + path + '"/>' +
+            '<path id="edge10" class="edgepath" style="clip-path:url(#clip10);" d="' + path + '"/>' +
+            '<path id="edge11" class="edgepath" style="clip-path:url(#clip11);" d="' + path + '"/>';
+    }());
+
+    var SHADOW_DEF = '<filter id="shadow" width="200%" height="200%">' +
+        '<feGaussianBlur stdDeviation="10" in="SourceAlpha"/>' +
+        '<feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer>' +
+        '</filter>';
+
+    Renderer.prototype.cellEdges = function (row, col, left, right, top, bottom) {
+        var p = this.xy(row, col);
+        var t = 'translate(' + p.x + ',' + p.y + ')';
+        var matrix = 'matrix(0.5,0.866197,0.865854,-0.5,0,0)';
+        var out = '';
+        function b(v) {
+            return v ? '1' : '0';
+        }
+        if (top) {
+            out += '<use xlink:href="#edge' + b(left) + b(right) + '" style="stroke:red" transform="' + t + '"/>';
+        }
+        if (bottom) {
+            out += '<use xlink:href="#edge' + b(right) + b(left) + '" style="stroke:red" transform="' + t + ' rotate(180)"/>';
+        }
+        if (left) {
+            out += '<use xlink:href="#edge' + b(top) + b(bottom) + '" style="stroke:blue" transform="' + t + ' ' + matrix + ' "/>';
+        }
+        if (right) {
+            out += '<use xlink:href="#edge' + b(bottom) + b(top) + '" style="stroke:blue" transform="' + t + ' ' + matrix + ' rotate(180)"/>';
+        }
+        return out;
+    };
+
+    Renderer.prototype.header = function (id) {
+        var d = this.d;
+        var out = '<svg width="' + this.svgWid + 'px" height="' + this.svgHgt + 'px" viewBox="0 0 ' +
+            this.viewWid + ' ' + this.viewHgt + '" xmlns="http://www.w3.org/2000/svg" version="1.1">';
+        var path = '', edges = '', row, col, p;
+        out += '<defs>';
+        if (id === 0) {
+            out += STYLE + EDGE_DEFS + SHADOW_DEF;
+        }
+        for (row = 0; row < d.rows; row++) {
+            for (col = 0; col < d.cols; col++) {
+                if (!this.isVisible(col, row)) {
+                    continue;
+                }
+                p = this.xy(row, col);
+                path += 'M' + (p.x - 71) + ',' + (p.y - 41) + 'v82l71,41l71,-41v-82l-71-41z';
+                edges += this.cellEdges(row, col, !!d.edges.left && col === 0,
+                    !!d.edges.right && col === d.cols - 1, !!d.edges.top && row === 0,
+                    !!d.edges.bottom && row === d.rows - 1);
+            }
+        }
+        out += '<path id="hexes' + id + '" class="bodypath" style="fill:#f6f6f6;" d="' + path + '"/>';
+        out += '</defs>';
+        out += '<g>';
+        out += '<use xlink:href="#hexes' + id + '" transform="translate(10,20)" filter="url(#shadow)"/>';
+        out += edges;
+        out += '<use xlink:href="#hexes' + id + '"/>';
+        out += '</g>';
+        out += this.coordLabels();
+        return out;
+    };
+
+    Renderer.prototype.coordLabels = function () {
+        var d = this.d;
+        var out = '', row, col, p;
+        if (d.coords.top) {
+            for (col = this.mincol; col <= this.maxcol; col++) {
+                if (d.coords.top === PARTIAL && !this.isVisible(col, this.minrow)) {
+                    continue;
+                }
+                p = this.xy(this.minrow - 1, col);
+                out += '<text class="ilabel" font-size="50" x="' + (p.x + 13) + '" y="' + (p.y + 30) + '">' + colToString(col) + '</text>';
+            }
+        }
+        if (d.coords.bottom) {
+            for (col = this.mincol; col <= this.maxcol; col++) {
+                if (d.coords.bottom === PARTIAL && !this.isVisible(col, this.maxrow)) {
+                    continue;
+                }
+                p = this.xy(this.maxrow + 1, col);
+                out += '<text class="ilabel" font-size="50" x="' + (p.x - 13) + '" y="' + (p.y + 10) + '">' + colToString(col) + '</text>';
+            }
+        }
+        if (d.coords.left) {
+            for (row = this.minrow; row <= this.maxrow; row++) {
+                if (d.coords.left === PARTIAL && !this.isVisible(this.mincol, row)) {
+                    continue;
+                }
+                p = this.xy(row, this.mincol - 1);
+                out += '<text class="llabel" font-size="50" x="' + (p.x + 30) + '" y="' + (p.y + 20) + '">' + (row + 1) + '</text>';
+            }
+        }
+        if (d.coords.right) {
+            for (row = this.minrow; row <= this.maxrow; row++) {
+                if (d.coords.right === PARTIAL && !this.isVisible(this.maxcol, row)) {
+                    continue;
+                }
+                p = this.xy(row, this.maxcol + 1);
+                out += '<text class="rlabel" font-size="50" x="' + (p.x - 30) + '" y="' + (p.y + 20) + '">' + (row + 1) + '</text>';
+            }
+        }
+        return out;
+    };
+
+    Renderer.prototype.label = function (row, col, label, onStone) {
+        var p = this.xy(row, col);
+        var color = onStone ? 'white' : 'black';
+        var width = onStone ? 9 : 8;
+        var s, size, dir;
+        if (noLabel(label)) {
+            return '';
+        } else if (label === 'star') {
+            return '<g transform="translate(' + p.x + ',' + p.y + ')" fill="none" stroke-linecap="butt" stroke-width="' + width +
+                '" stroke="' + color + '"><path d="M0,-30L0,30"/><path transform="rotate(58)" d="M0,-30L0,30"/>' +
+                '<path transform="rotate(302)" d="M0,-30L0,30"/></g>';
+        } else if (label === 'plus') {
+            return '<path stroke-linecap="butt" stroke-width="' + width + '" stroke="' + color + '" d="M' + (p.x - 25) + ',' + p.y +
+                'L' + (p.x + 25) + ',' + p.y + 'M' + p.x + ',' + (p.y - 25) + 'L' + p.x + ',' + (p.y + 25) + '"/>';
+        } else if (label === 'minus') {
+            return '<path stroke-linecap="butt" stroke-width="' + width + '" stroke="' + color + '" d="M' + (p.x - 25) + ',' + p.y +
+                'L' + (p.x + 25) + ',' + p.y + '"/>';
+        } else if (String(label).slice(0, 5) === 'arrow') {
+            dir = phpIntval(String(label).slice(5));
+            return '<path transform="translate(' + p.x + ',' + p.y + ') rotate(' + (dir * 30) + ')" fill="none" stroke-linecap="butt" stroke-width="' +
+                width + '" stroke="' + color + '" d="M-20,-2L0,-25L20,-2M0,-25L0,25"/>';
+        }
+        s = String(label);
+        size = utf8Length(s) >= 3 ? 50 : 67;
+        return '<text class="' + (onStone ? 'circlabel' : 'letterlabel') + '" font-size="' + size + '" x="' + p.x + '" y="' +
+            (p.y + (size === 67 ? 22 : 17)) + '">' + s + '</text>';
+    };
+
+    function utf8Length(s) {
+        return unescape(encodeURIComponent(s)).length;
+    }
+
+    // T_SVG::play_data(), without frames.
+    Renderer.prototype.playData = function () {
+        var d = this.d;
+        var cells = '', labels = [], row, col, k, piece, label;
+        for (row = 0; row < d.rows; row++) {
+            for (col = 0; col < d.cols; col++) {
+                k = key(col, row);
+                if (!d.visible.has(k)) {
+                    cells += '.';
+                    continue;
+                }
+                piece = d.holdings.get(k);
+                cells += piece === RED ? 'r' : piece === BLUE ? 'b' : 'e';
+                label = d.labels.get(k);
+                if (!noLabel(label)) {
+                    labels.push(JSON.stringify(String(row * d.cols + col)) + ':' + phpJson(String(label)));
+                }
+            }
+        }
+        return '{"rows":' + d.rows + ',"cols":' + d.cols + ',"x0":' + this.x0 + ',"y0":' + this.y0 +
+            ',"cells":"' + cells + '","labels":{' + labels.join(',') + '},"tomove":"' +
+            (d.toMove() === BLUE ? 'b' : 'r') + '"' + (d.play ? '' : ',"noplay":true') + '}';
+    };
+
+    // PHP's json_encode() of a string: "/" and non-ASCII are escaped.
+    function phpJson(s) {
+        return JSON.stringify(s).replace(/\//g, '\\/').replace(/[\u007f-\uffff]/g, function (c) {
+            return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+
+    // T_SVG::hexboard_make_board(), for a diagram without frames.
+    function render(d, id, warnings) {
+        var r = new Renderer(d);
+        var data = ' data-hexboard="' + escapeHtml(r.playData()) + '"';
+        var out = [], row, col, k, shade, piece, p, label;
+        if (d.name !== null) {
+            data += ' data-name="' + escapeHtml(d.name) + '"';
+        }
+        if (d.float === 'left' || d.float === 'right') {
+            out.push('<div class="t' + d.float + ' hexboard"' + data + '>');
+        } else if (d.float === 'inline') {
+            out.push('<div class="hexboard"' + data + ' style="display: inline-block; vertical-align: middle">');
+        } else {
+            out.push('<div class="hexboard"' + data + '>');
+        }
+        out.push(r.header(id || 0));
+        for (row = 0; row < d.rows; row++) {
+            for (col = 0; col < d.cols; col++) {
+                k = key(col, row);
+                if (!d.visible.has(k)) {
+                    continue;
+                }
+                shade = d.shading.get(k);
+                if (shade && SHADE_COLORS[shade]) {
+                    p = r.xy(row, col);
+                    out.push('<path class="bodypath" style="fill:' + SHADE_COLORS[shade] + ';" d="M' + p.x + ',' + (p.y + 82) +
+                        'l71,-41v-82l-71,-41l-71,41v82z"/>');
+                }
+            }
+        }
+        out.push('<g class="hexboard-pieces">');
+        for (row = 0; row < d.rows; row++) {
+            for (col = 0; col < d.cols; col++) {
+                k = key(col, row);
+                if (!d.visible.has(k)) {
+                    continue;
+                }
+                piece = d.holdings.get(k);
+                label = d.labels.get(k);
+                if (piece === RED || piece === BLUE) {
+                    p = r.xy(row, col);
+                    out.push('<circle class="' + (piece === RED ? 'vertcirc' : 'horizcirc') + '" cx="' + p.x + '" cy="' + p.y + '" r="50"/>');
+                    out.push(r.label(row, col, label, true));
+                } else {
+                    out.push(r.label(row, col, label, false));
+                }
+            }
+        }
+        out.push('</g>');
+        out.push('</svg>');
+        out.push('</div>');
+        (warnings || []).forEach(function (w) {
+            out.push('<font color="red">WARNING: ' + escapeHtml(w) + '</font><br>');
+        });
+        return out.join('');
+    }
+
+    // ------------------------------------------------------------------
+    // Writing: turn a diagram into compact <hexboard> markup.
+
+    var SIDES = ['top', 'bottom', 'left', 'right'];
+
+    // The six directions on the board, and the three directions of
+    // bridges, as steps (dx, dy).
+    var DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+    var LINE_DIRS = [[1, 0], [0, 1], [1, -1], [1, 1], [2, -1], [1, -2]];
+
+    // Cells in reading order: by column, then by row.
+    function compareCells(a, b) {
+        var p = unkey(a), q = unkey(b);
+        return p.x - q.x || p.y - q.y;
+    }
+
+    function sameSet(a, b) {
+        var ok = a.size === b.size;
+        if (ok) {
+            a.forEach(function (v, k) {
+                if (!b.has(k)) {
+                    ok = false;
+                }
+            });
+        }
+        return ok;
+    }
+
+    function nameOf(k) {
+        var p = unkey(k);
+        return cellName(p.x, p.y);
+    }
+
+    // Write a set of cells as a list of cells and lines ("a1--a5"),
+    // separated by spaces. Lines of 3 or more cells are shorter than
+    // the cells themselves. Returns a list of items.
+    function cellItems(set) {
+        var left = new Map(set);
+        var items = [];
+        var best, i, j, k, p, run, cells;
+        for (;;) {
+            // Find the longest line of cells in the set that covers at
+            // least 3 cells not covered yet.
+            best = null;
+            left.forEach(function (v, k) {
+                var p = unkey(k);
+                LINE_DIRS.forEach(function (dir) {
+                    var run = [k], fresh = 1, x = p.x, y = p.y, kk;
+                    // Only start at the beginning of a line.
+                    if (set.has(key(p.x - dir[0], p.y - dir[1]))) {
+                        return;
+                    }
+                    for (;;) {
+                        x += dir[0];
+                        y += dir[1];
+                        kk = key(x, y);
+                        if (!set.has(kk)) {
+                            break;
+                        }
+                        run.push(kk);
+                        if (left.has(kk)) {
+                            fresh++;
+                        }
+                    }
+                    if (fresh >= 3 && (best === null || fresh > best.fresh)) {
+                        best = {run: run, fresh: fresh};
+                    }
+                });
+            });
+            if (best === null) {
+                break;
+            }
+            best.run.forEach(function (k) {
+                left.delete(k);
+            });
+            items.push({first: best.run[0], text: nameOf(best.run[0]) + '--' + nameOf(best.run[best.run.length - 1])});
+        }
+        left.forEach(function (v, k) {
+            items.push({first: k, text: nameOf(k)});
+        });
+        items.sort(function (a, b) {
+            return compareCells(a.first, b.first);
+        });
+        return items.map(function (item) {
+            return item.text;
+        });
+    }
+
+    // Trace the outline of a connected set of cells: the cells on its
+    // border, in order, starting at the top left. Returns a list of
+    // points.
+    function outline(set, start) {
+        var path = [];
+        var p = unkey(start);
+        // Pretend we arrived going up and right, so that the search
+        // starts on the left, outside the set, and goes clockwise.
+        var dir = 5;
+        var first = null, i, d, q, n = 0;
+        if (set.size === 1) {
+            return [p];
+        }
+        for (;;) {
+            // Turn as far left as possible: search the directions
+            // starting from the one back where we came from.
+            for (i = 0; i < 6; i++) {
+                d = (dir + 4 + i) % 6;
+                q = {x: p.x + DIRS[d][0], y: p.y + DIRS[d][1]};
+                if (set.has(key(q.x, q.y))) {
+                    break;
+                }
+            }
+            if (i === 6) {
+                return [p];
+            }
+            if (first === null) {
+                first = {p: p, d: d};
+            } else if (p.x === first.p.x && p.y === first.p.y && d === first.d) {
+                return path;
+            }
+            path.push(p);
+            p = q;
+            dir = d;
+            if (++n > 4 * set.size + 12) {
+                return path;
+            }
+        }
+    }
+
+    // Remove vertices from a polygon as long as it still describes the
+    // same set of cells.
+    function simplify(path, set) {
+        var changed = true, i, shorter;
+        // First remove points in the middle of straight lines.
+        path = path.filter(function (p, i) {
+            var a = path[(i + path.length - 1) % path.length];
+            var b = path[(i + 1) % path.length];
+            return path.length < 3 || (p.x - a.x) * (b.y - p.y) !== (p.y - a.y) * (b.x - p.x) ||
+                (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y) < 0;
+        });
+        while (changed && path.length > 1) {
+            changed = false;
+            for (i = 0; i < path.length && path.length > 1; i++) {
+                shorter = path.slice(0, i).concat(path.slice(i + 1));
+                if (sameSet(fill(shorter), set)) {
+                    path = shorter;
+                    changed = true;
+                    i--;
+                }
+            }
+        }
+        // Then also remove vertices if the area with corrections for
+        // the cells it gets wrong is shorter.
+        var cost = areaCost(path, set);
+        changed = true;
+        while (changed && path.length > 3) {
+            changed = false;
+            for (i = 0; i < path.length && path.length > 3; i++) {
+                shorter = path.slice(0, i).concat(path.slice(i + 1));
+                var c = areaCost(shorter, set);
+                if (c < cost) {
+                    path = shorter;
+                    cost = c;
+                    changed = true;
+                    i--;
+                }
+            }
+        }
+        return path;
+    }
+
+    // The length of an area with corrections.
+    function areaCost(path, set) {
+        var covered = fill(path), extra = new Map(covered), missing = new Map(set);
+        var n = 6 + path.map(function (p) {
+            return cellName(p.x, p.y).length + 1;
+        }).reduce(function (a, b) { return a + b; }, 0);
+        difference(extra, set);
+        difference(missing, covered);
+        if (missing.size) {
+            n += cellItems(missing).join(' ').length + 1;
+        }
+        if (extra.size) {
+            n += group(cellItems(extra)).length + 2;
+        }
+        return n;
+    }
+
+    // The connected components of a set of cells.
+    function components(set) {
+        var seen = new Map();
+        var out = [];
+        var keys = Array.from(set.keys()).sort(function (a, b) {
+            var p = unkey(a), q = unkey(b);
+            return p.y - q.y || p.x - q.x;
+        });
+        keys.forEach(function (k) {
+            var comp, stack, c, p;
+            if (seen.has(k)) {
+                return;
+            }
+            comp = new Map();
+            stack = [k];
+            seen.set(k, true);
+            while (stack.length) {
+                c = stack.pop();
+                comp.set(c, true);
+                p = unkey(c);
+                DIRS.forEach(function (dir) {
+                    var kk = key(p.x + dir[0], p.y + dir[1]);
+                    if (set.has(kk) && !seen.has(kk)) {
+                        seen.set(kk, true);
+                        stack.push(kk);
+                    }
+                });
+            }
+            out.push({start: k, set: comp});
+        });
+        return out;
+    }
+
+    // Write a set of cells as areas, one per connected component, with
+    // corrections. Returns a list of items, or null if this does not
+    // work.
+    function areaItems(set) {
+        var items = [];
+        var covered = new Map();
+        var extra, missing, path;
+        components(set).forEach(function (c) {
+            if (c.set.size < 3) {
+                c.set.forEach(function (v, k) {
+                    items.push(nameOf(k));
+                    covered.set(k, true);
+                });
+                return;
+            }
+            path = simplify(outline(c.set, c.start), c.set);
+            if (path.length === 1) {
+                items.push(cellName(path[0].x, path[0].y));
+            } else if (path.length === 2) {
+                items.push(cellName(path[0].x, path[0].y) + '--' + cellName(path[1].x, path[1].y));
+            } else {
+                items.push('area(' + path.map(function (p) {
+                    return cellName(p.x, p.y);
+                }).join(',') + ')');
+            }
+            union(covered, path.length <= 2 ? multiline(path) : fill(path));
+        });
+        // Corrections for cells that the areas get wrong.
+        extra = new Map();
+        missing = new Map();
+        covered.forEach(function (v, k) {
+            if (!set.has(k)) {
+                extra.set(k, true);
+            }
+        });
+        set.forEach(function (v, k) {
+            if (!covered.has(k)) {
+                missing.set(k, true);
+            }
+        });
+        if (missing.size) {
+            items = items.concat(cellItems(missing));
+        }
+        if (extra.size) {
+            items.push('-' + group(cellItems(extra)));
+        }
+        return items;
+    }
+
+    function group(items) {
+        return items.length === 1 ? items[0] : '(' + items.join(' ') + ')';
+    }
+
+    // The shortest of several ways to write a set, as a list of items
+    // that can be joined with spaces. If board is given ({cols, rows}),
+    // also consider the complement.
+    function setItems(set, board) {
+        var best = cellItems(set);
+        var alt;
+        function length(items) {
+            return items.join(' ').length;
+        }
+        if (set.size >= 3) {
+            alt = areaItems(set);
+            if (alt && length(alt) < length(best)) {
+                best = alt;
+            }
+        }
+        // The complement is taken in the board, so it only works for
+        // sets inside the board.
+        if (board && Array.from(set.keys()).every(function (k) {
+            var p = unkey(k);
+            return p.x >= 0 && p.x < board.cols && p.y >= 0 && p.y < board.rows;
+        })) {
+            var rest = rectangle(board.cols, board.rows);
+            difference(rest, set);
+            if (rest.size === 0) {
+                return ['all'];
+            }
+            alt = setItems(rest, null);
+            alt = ['-' + group(alt)];
+            if (length(alt) < length(best)) {
+                best = alt;
+            }
+        }
+        return best;
+    }
+
+    // Check that a set expression describes the given set.
+    function checkSet(text, set, cols, rows) {
+        return sameSet(parseSet(text, cols, rows, []), set);
+    }
+
+    function labelText(label) {
+        var symbol;
+        for (symbol in LABEL_SYMBOLS) {
+            if (LABEL_SYMBOLS[symbol] === label) {
+                return symbol;
+            }
+        }
+        if (String(label).slice(0, 5) === 'arrow') {
+            return 'arrow(' + String(label).slice(5) + ')';
+        }
+        return String(label);
+    }
+
+    // The shading part of the contents. Later parts override earlier
+    // ones, so a color can also cover cells that a later color takes
+    // over, and cells that are not visible can be shaded or not. Try
+    // all orders of the colors and keep the shortest.
+    function shadingItems(d) {
+        var colors = [[SHADE_GRAY, ''], [SHADE_RED, 'red:'], [SHADE_BLUE, 'blue:']];
+        var sets = {}, present, best = null, cache = new Map();
+        colors.forEach(function (c) {
+            sets[c[0]] = new Map();
+        });
+        d.visible.forEach(function (v, k) {
+            var shade = d.shading.get(k);
+            if (shade && SHADE_COLORS[shade]) {
+                sets[shade].set(k, true);
+            }
+        });
+        present = colors.filter(function (c) {
+            return sets[c[0]].size > 0;
+        });
+        // The shortest way to write one color, with the parts it needs.
+        function write(prefix, set) {
+            var id = prefix + Array.from(set.keys()).sort().join(' ');
+            var items, alt;
+            if (!cache.has(id)) {
+                items = parts(visibleItems(set, d));
+                // One part for each item, or all items in one part.
+                if (items.length > 1 && prefix.length > 2) {
+                    alt = [prefix + '(' + items.join(' ') + ')'];
+                } else {
+                    alt = null;
+                }
+                items = items.map(function (item) {
+                    return prefix + item;
+                });
+                if (alt && alt[0].length < items.join(' ').length) {
+                    items = alt;
+                }
+                cache.set(id, items);
+            }
+            return cache.get(id);
+        }
+        function permutations(list) {
+            if (list.length <= 1) {
+                return [list];
+            }
+            var out = [];
+            list.forEach(function (x, i) {
+                permutations(list.slice(0, i).concat(list.slice(i + 1))).forEach(function (rest) {
+                    out.push([x].concat(rest));
+                });
+            });
+            return out;
+        }
+        permutations(present).forEach(function (order) {
+            var items = [], later = new Map(), i, exact, wide;
+            for (i = order.length - 1; i >= 0; i--) {
+                exact = write(order[i][1], sets[order[i][0]]);
+                if (later.size) {
+                    wide = new Map(sets[order[i][0]]);
+                    union(wide, later);
+                    wide = write(order[i][1], wide);
+                    if (wide.join(' ').length < exact.join(' ').length) {
+                        exact = wide;
+                    }
+                }
+                items = exact.concat(items);
+                union(later, sets[order[i][0]]);
+            }
+            if (best === null || items.join(' ').length < best.join(' ').length) {
+                best = items;
+            }
+        });
+        return best || [];
+    }
+
+    // The shortest way to write a set of visible cells; cells that are
+    // not visible may be included or not.
+    function visibleItems(set, d) {
+        var items = setItems(set, d);
+        var hidden = rectangle(d.cols, d.rows), alt;
+        difference(hidden, d.visible);
+        if (hidden.size) {
+            alt = new Map(set);
+            union(alt, hidden);
+            alt = setItems(alt, d);
+            if (alt.join(' ').length < items.join(' ').length) {
+                items = alt;
+            }
+        }
+        return items;
+    }
+
+    // Each item is a separate part of the contents, so a set with
+    // corrections ("-(...)") has to be a single part.
+    function parts(items) {
+        if (items.some(function (item) { return item.charAt(0) === '-'; })) {
+            return [group(items)];
+        }
+        return items.map(function (item) {
+            return / /.test(item) ? '(' + item + ')' : item;
+        });
+    }
+
+    // The contents attribute: stones (red, then blue), labels on empty
+    // cells, and shading. Only cells that are visible are included.
+    function contentsText(d) {
+        var out = [];
+        [[RED, 'R'], [BLUE, 'B'], [BLANK, 'E']].forEach(function (pair) {
+            var plain = new Map(), labelled = [];
+            d.visible.forEach(function (v, k) {
+                var piece = d.holdings.get(k) || BLANK;
+                var label = d.labels.get(k);
+                if (piece !== pair[0]) {
+                    return;
+                }
+                if (noLabel(label)) {
+                    if (piece !== BLANK) {
+                        plain.set(k, true);
+                    }
+                } else {
+                    labelled.push({k: k, label: label});
+                }
+            });
+            if (plain.size === 0 && labelled.length === 0) {
+                return;
+            }
+            out.push(pair[1]);
+            if (plain.size) {
+                out = out.concat(parts(visibleItems(plain, d)));
+            }
+            // Cells with the same label are written as one set.
+            var byLabel = new Map();
+            labelled.forEach(function (item) {
+                var text = labelText(item.label);
+                if (!byLabel.has(text)) {
+                    byLabel.set(text, {label: item.label, first: item.k, set: new Map()});
+                }
+                byLabel.get(text).set.set(item.k, true);
+            });
+            Array.from(byLabel.values()).sort(function (a, b) {
+                var na = typeof a.label === 'number', nb = typeof b.label === 'number';
+                if (na && nb) {
+                    return a.label - b.label || compareCells(a.first, b.first);
+                }
+                return na ? -1 : nb ? 1 : compareCells(a.first, b.first);
+            }).forEach(function (g) {
+                out.push(labelText(g.label) + ':' + group(visibleItems(g.set, d)));
+            });
+        });
+        var shading = shadingItems(d);
+        if (shading.length) {
+            out.push('S');
+            out = out.concat(shading);
+        }
+        return out.join(' ');
+    }
+
+    function sidesText(map, all) {
+        return SIDES.filter(function (s) {
+            return map[s];
+        });
+    }
+
+    function edgesText(d) {
+        var sides = sidesText(d.edges);
+        if (sides.length === 4) {
+            return null;
+        }
+        return sides.length === 0 ? 'none' : sides.join(' ');
+    }
+
+    function coordsText(d) {
+        var partial = SIDES.filter(function (s) { return d.coords[s] === PARTIAL; });
+        var full = SIDES.filter(function (s) { return d.coords[s] === FULL; });
+        var words = [];
+        if (partial.length === 2 && full.length === 0 && d.coords.top === PARTIAL && d.coords.left === PARTIAL) {
+            return null;
+        }
+        if (partial.length === 0 && full.length === 0) {
+            return 'none';
+        }
+        if (partial.length === 4) {
+            return 'all';
+        }
+        if (full.length === 4) {
+            return 'full all';
+        }
+        words = partial.slice();
+        if (full.length) {
+            words.push('full');
+            words = words.concat(full);
+        }
+        return words.join(' ');
+    }
+
+    function visibleText(d) {
+        // Cells outside the board can be visible too; PHP draws them.
+        var items = setItems(d.visible, d);
+        if (items.length === 1 && items[0] === 'all') {
+            return null;
+        }
+        // At the top level, a complement needs no parentheses, unless
+        // it has corrections of its own.
+        if (items.length === 1 && /^-\(/.test(items[0])) {
+            var inner = splitBracketed(items[0].slice(2, -1));
+            if (!inner.some(function (item) { return item.charAt(0) === '-'; })) {
+                items = ['-' + inner.join(' ')];
+            }
+        }
+        return items.join(' ');
+    }
+
+    function attr(name, value) {
+        return name + '="' + String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
+    }
+
+    // Write a diagram as a <hexboard> tag.
+    function write(d) {
+        var attrs = [attr('size', d.rows === d.cols ? d.rows + 'x' + d.cols : d.rows + 'x' + d.cols)];
+        var s, a, body;
+        if ((s = visibleText(d)) !== null) {
+            attrs.push(attr('visible', s));
+        }
+        if ((s = edgesText(d)) !== null) {
+            attrs.push(attr('edges', s));
+        }
+        if ((s = coordsText(d)) !== null) {
+            attrs.push(attr('coords', s));
+        }
+        if ((s = contentsText(d)) !== '') {
+            attrs.push(attr('contents', s));
+        }
+        if (d.float) {
+            attrs.push(attr('float', d.float));
+        }
+        if (d.tomove !== null) {
+            attrs.push(attr('tomove', d.tomove === RED ? 'red' : 'blue'));
+        }
+        if (!d.play) {
+            attrs.push(attr('play', 'off'));
+        }
+        if (d.name !== null) {
+            attrs.push(attr('name', d.name));
+        }
+        for (a in d.extra) {
+            if (d.extra.hasOwnProperty(a)) {
+                attrs.push(attr(a, d.extra[a]));
+            }
+        }
+        body = d.body && d.body.trim() !== '' ? d.body : '';
+        return '<hexboard ' + attrs.join('\n  ') + (body ? '>' + body + '</hexboard>' : '\n  />');
+    }
+
+    return {
+        RED: RED,
+        BLUE: BLUE,
+        BLANK: BLANK,
+        Diagram: Diagram,
+        findTags: findTags,
+        parseTag: parseTag,
+        parseHexboard: parseHexboard,
+        parseHex: parseHex,
+        parseSet: parseSet,
+        normalizeAttribute: normalizeAttribute,
+        render: render,
+        write: write,
+        setItems: setItems,
+        checkSet: checkSet,
+        rectangle: rectangle,
+        key: key,
+        cellName: cellName
+    };
+}());
+
+if (typeof module !== 'undefined') {
+    module.exports = HexDiagram;
+}
+</script>
+
+<script id="ui">
+(function () {
+    'use strict';
+    var input = document.getElementById('input');
+    var output = document.getElementById('output');
+    var preview = document.getElementById('preview');
+    var warnings = document.getElementById('warnings');
+    var stats = document.getElementById('stats');
+
+    function update() {
+        var tags = HexDiagram.findTags(input.value);
+        var html = [], markup = [], warn = [];
+        tags.forEach(function (tag, i) {
+            var r = HexDiagram.parseTag(tag);
+            html.push(HexDiagram.render(r.diagram, i, []));
+            r.warnings.forEach(function (w) {
+                warn.push(w);
+            });
+            markup.push(HexDiagram.write(r.diagram));
+        });
+        preview.innerHTML = html.join('');
+        warnings.textContent = warn.length ? 'Warnings: ' + warn.join('; ') : '';
+        output.value = markup.join('\n\n');
+        stats.textContent = tags.length ? markup.join('').length + ' characters' : '';
+    }
+
+    input.addEventListener('input', update);
+    document.getElementById('new').addEventListener('click', function () {
+        var size = document.getElementById('size').value.trim() || '5x5';
+        input.value = '<hexboard size="' + size.replace(/"/g, '') + '"/>';
+        update();
+    });
+    document.getElementById('copy').addEventListener('click', function () {
+        output.select();
+        if (navigator.clipboard) {
+            navigator.clipboard.writeText(output.value);
+        } else {
+            document.execCommand('copy');
+        }
+    });
+    update();
+}());
+</script>
+</body>
+</html>
