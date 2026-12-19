@@ -1042,6 +1042,17 @@
         return div ? boardOf(div) : null;
     }
 
+    // The column number of a column name: a..z, aa..zz, aaa..zzz, and
+    // so on, as hex_col_from_string() in hexboard.php.
+    function colFromString(s) {
+        var acc = -1;
+        var i;
+        for (i = 0; i < s.length; i++) {
+            acc = (acc + 1) * 26 + s.charCodeAt(i) - 97;
+        }
+        return acc;
+    }
+
     // Return the cell indices of a cell link, skipping cells that are
     // not on the board.
     function refCells(board, link) {
@@ -1049,11 +1060,11 @@
         var result = [];
         var i, m, col, row, idx;
         for (i = 0; i < names.length; i++) {
-            m = /^([a-z])([0-9]+)$/.exec(names[i]);
+            m = /^([a-z]+)([0-9]+)$/.exec(names[i]);
             if (!m) {
                 continue;
             }
-            col = m[1].charCodeAt(0) - 97;
+            col = colFromString(m[1]);
             row = Number(m[2]) - 1;
             if (col < board.cols && row >= 0 && row < board.rows) {
                 idx = row * board.cols + col;
