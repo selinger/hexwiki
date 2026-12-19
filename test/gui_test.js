@@ -7,6 +7,10 @@
 //    produce the same HTML in hexboard.php as the original markup
 //    (apart from warnings).
 //
+// 3. Editing: turning, reflecting, and resizing diagrams must give
+//    diagrams that hexboard.php draws as the editor does, and doing an
+//    operation twice (or undoing it) must give the original diagram.
+//
 // Usage: node gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
 //
 // Requires php. Diagrams with frames are skipped (not supported by the
@@ -77,4 +81,67 @@ diagrams.forEach((d, i) => {
 });
 console.log(`write: ${diagrams.length - wfail} of ${diagrams.length} unchanged`);
 fs.writeFileSync(path.join(work, 'written.txt'), written.map(w => w.markup).join('\n\n'));
-process.exit(failures || wfail ? 1 : 0);
+
+// Editing drops visible cells outside the board, so it is not undone
+// for diagrams with such cells.
+function offBoard(d) {
+    return Array.from(d.visible.keys()).some(k => {
+        const p = H.unkey(k);
+        return p.x < 0 || p.y < 0 || p.x >= d.cols || p.y >= d.rows;
+    });
+}
+
+const ops = {
+    rotate: d => H.rotate(d),
+    reflect: d => H.reflect(d),
+    swap: d => H.swapColors(d),
+    grow: d => H.resize(d, 'top', 1) && H.resize(d, 'right', 1),
+    shrink: d => H.resize(d, 'left', -1) && H.resize(d, 'bottom', -1),
+};
+const inverse = {
+    rotate: d => H.rotate(d),
+    reflect: d => H.reflect(d),
+    swap: d => H.swapColors(d),
+    grow: d => H.resize(d, 'top', -1) && H.resize(d, 'right', -1),
+};
+let efail = 0;
+for (const name of Object.keys(ops)) {
+    const changed = [], mine = [];
+    let ifail = 0, count = 0, icount = 0;
+    diagrams.forEach((d, i) => {
+        const orig = H.parseTag(d).diagram;
+        const t = H.clone(orig);
+        if (ops[name](t) === false) {
+            return;
+        }
+        count++;
+        if (inverse[name] && !offBoard(orig)) {
+            icount++;
+            const back = H.clone(t);
+            inverse[name](back);
+            if (H.write(back) !== H.write(orig)) {
+                if (ifail++ < 3) {
+                    console.log(`${name} d${i} (${d.page}) is not undone:\n  ${H.write(orig)}\n  ${H.write(back)}`);
+                }
+            }
+        }
+        const markup = H.write(t);
+        const tag = H.findTags(markup)[0];
+        changed.push({ page: d.page, tag: tag.tag, args: tag.args, input: tag.input });
+        mine.push({ i: i, d: t, markup: markup });
+    });
+    const ref3 = phpRender(changed, name + '.json');
+    let rfail = 0;
+    mine.forEach((m, j) => {
+        const html = H.render(m.d, ref3[j].id, []);
+        if (html !== ref3[j].html) {
+            if (rfail++ < 3) {
+                console.log(`${name} d${m.i} (${diagrams[m.i].page}) draws differently:\n  ${m.markup}`);
+            }
+        }
+    });
+    console.log(`${name}: ${count - rfail} of ${count} drawn the same` +
+        (inverse[name] ? `, ${icount - ifail} of ${icount} undone` : ''));
+    efail += rfail + ifail;
+}
+process.exit(failures || wfail || efail ? 1 : 0);

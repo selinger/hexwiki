@@ -46,4 +46,5 @@ gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
     Test the core of the diagram editor (../board_gui.html): it must
     render every diagram exactly as hexboard.php does, and the markup
     it writes for a diagram must render the same as the original.
-    Uses gui_ref.php. Requires php and node.
+    Also tests turning, reflecting, and resizing diagrams. Uses
+    gui_ref.php. Requires php and node.

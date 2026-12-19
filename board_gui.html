@@ -7,11 +7,15 @@
 body {
     font: 14px/1.45 sans-serif;
     margin: 1em 2em;
-    max-width: 70em;
+    max-width: 75em;
 }
 h1 {
     font-size: 1.5em;
     margin: 0 0 0.5em 0;
+}
+h2 {
+    font-size: 1.1em;
+    margin: 1.2em 0 0.4em 0;
 }
 textarea {
     width: 100%;
@@ -19,37 +23,168 @@ textarea {
     font: 12px/1.4 monospace;
 }
 .row {
+    margin: 0.4em 0;
+}
+.bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3em 0.6em;
+    margin: 0.4em 0;
+}
+.group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    padding: 0.2em 0.5em;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: #fafafa;
+}
+.group > b {
+    font-weight: normal;
+    color: #555;
+    margin-right: 0.2em;
+}
+button {
+    font: inherit;
+    padding: 0.1em 0.6em;
+}
+button.tool.active {
+    background: #ffc21a;
+    border-color: #a07800;
+}
+button.small {
+    padding: 0 0.4em;
+    min-width: 1.8em;
+}
+#canvas {
     margin: 0.5em 0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
 }
-#preview {
-    margin: 1em 0;
-    min-height: 2em;
+#canvas svg {
+    cursor: pointer;
 }
-#warnings {
+#status {
+    color: #555;
+    min-height: 1.4em;
+}
+#warnings, #note {
     color: #b00;
 }
 #stats {
     color: #555;
     font-size: 12px;
 }
+#label {
+    width: 5em;
+}
+#help {
+    color: #555;
+    font-size: 12px;
+}
+kbd {
+    font: 11px monospace;
+    border: 1px solid #bbb;
+    border-radius: 3px;
+    padding: 0 0.25em;
+    background: #f4f4f4;
+}
 </style>
 </head>
 <body>
 <h1>HexWiki diagram editor</h1>
 
-<p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram below. The
-editor shows the diagram and its <code>&lt;hexboard&gt;</code> markup, which can be
-copied into a wiki page.</p>
+<p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram to edit it, or
+start a new board. Click or drag on the board to edit it; the <code>&lt;hexboard&gt;</code>
+markup at the bottom can be copied into a wiki page.</p>
 
 <div class="row">
-<textarea id="input" rows="8" spellcheck="false"></textarea>
+<textarea id="input" rows="4" spellcheck="false" placeholder="Paste a diagram here"></textarea>
 </div>
-<div class="row">
-<button id="new">New board</button>
-<label>Size: <input id="size" value="5x5" size="6"></label>
+<div class="bar">
+<select id="choose" hidden></select>
+<span class="group"><button id="new">New board</button>
+<label>size <input id="size" value="9x9" size="5"></label></span>
+<span id="warnings"></span>
 </div>
-<div id="preview"></div>
-<div id="warnings"></div>
+
+<div class="bar" id="tools">
+<span class="group"><b>Tool</b>
+<button class="tool" data-tool="red" title="Red stone (r)">Red</button>
+<button class="tool" data-tool="blue" title="Blue stone (b)">Blue</button>
+<button class="tool" data-tool="move" title="Numbered moves, alternating colors (m)">Moves</button>
+<button class="tool" data-tool="label" title="Label (l)">Label</button>
+<input id="label" value="a" title="The label: a letter, a number, *, +, -, an arrow, or arrow(n)">
+<select id="symbol" title="Symbols">
+<option value="">…</option>
+<option>*</option><option>+</option><option>-</option>
+<option>↑</option><option>↗</option><option>→</option><option>↘</option>
+<option>↓</option><option>↙</option><option>←</option><option>↖</option>
+</select>
+<label title="After each label, go on to the next letter or number"><input type="checkbox" id="increment" checked> next</label>
+<button class="tool" data-tool="shade" title="Shading (s)">Shade</button>
+<select id="shade">
+<option value="1">gray</option><option value="2">red</option><option value="3">blue</option>
+</select>
+<button class="tool" data-tool="visible" title="Show or hide cells (v)">Show/hide</button>
+<button class="tool" data-tool="erase" title="Clear stones, labels, and shading (e)">Erase</button>
+</span>
+<span class="group">
+<button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+<button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+</span>
+</div>
+
+<div class="bar">
+<span class="group"><b>Rows</b>
+top <button class="small" data-resize="top 1" title="Add a row at the top">+</button><button class="small" data-resize="top -1" title="Remove the top row">−</button>
+bottom <button class="small" data-resize="bottom 1" title="Add a row at the bottom">+</button><button class="small" data-resize="bottom -1" title="Remove the bottom row">−</button>
+</span>
+<span class="group"><b>Columns</b>
+left <button class="small" data-resize="left 1" title="Add a column on the left">+</button><button class="small" data-resize="left -1" title="Remove the left column">−</button>
+right <button class="small" data-resize="right 1" title="Add a column on the right">+</button><button class="small" data-resize="right -1" title="Remove the right column">−</button>
+</span>
+<span class="group">
+<button id="rotate" title="Turn the board by 180 degrees">Rotate</button>
+<button id="reflect" title="Reflect in the long diagonal and swap colors: the same position, seen from the other player">Mirror</button>
+<button id="swap" title="Swap the colors of stones and shading">Swap colors</button>
+<button id="clear" title="Remove all stones, labels, and shading">Clear</button>
+</span>
+</div>
+
+<div class="bar">
+<span class="group"><b>Edges</b>
+<label><input type="checkbox" data-edge="top"> top</label>
+<label><input type="checkbox" data-edge="bottom"> bottom</label>
+<label><input type="checkbox" data-edge="left"> left</label>
+<label><input type="checkbox" data-edge="right"> right</label>
+</span>
+<span class="group"><b>Coordinates</b>
+<label>top <select data-coords="top"></select></label>
+<label>bottom <select data-coords="bottom"></select></label>
+<label>left <select data-coords="left"></select></label>
+<label>right <select data-coords="right"></select></label>
+</span>
+</div>
+<div class="bar">
+<span class="group"><label>Float <select id="float">
+<option value="">none</option><option>left</option><option>right</option><option>inline</option>
+</select></label></span>
+<span class="group"><label>To move <select id="tomove">
+<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
+</select></label></span>
+<span class="group"><label><input type="checkbox" id="play"> playable</label></span>
+<span class="group"><label>Name <input id="name" size="12"></label></span>
+</div>
+
+<div id="canvas"></div>
+<div id="status"></div>
+<div id="note"></div>
+
+<h2>Markup</h2>
 <div class="row">
 <textarea id="output" rows="6" spellcheck="false" readonly></textarea>
 </div>
@@ -57,6 +192,13 @@ copied into a wiki page.</p>
 <button id="copy">Copy markup</button>
 <span id="stats"></span>
 </div>
+
+<h2>On the wiki</h2>
+<div id="preview"></div>
+
+<p id="help">Keys: <kbd>r</kbd> red, <kbd>b</kbd> blue, <kbd>m</kbd> moves, <kbd>l</kbd> label,
+<kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>Ctrl+Z</kbd> undo,
+<kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back.</p>
 
 <script id="hexdiagram">
 // The core of the diagram editor: a model of a diagram, a parser for
@@ -1730,6 +1872,10 @@ var HexDiagram = (function () {
         if (items.length === 1 && items[0] === 'all') {
             return null;
         }
+        // An empty visible attribute means all cells.
+        if (d.visible.size === 0) {
+            return 'none';
+        }
         // At the top level, a complement needs no parentheses, unless
         // it has corrections of its own.
         if (items.length === 1 && /^-\(/.test(items[0])) {
@@ -1747,7 +1893,7 @@ var HexDiagram = (function () {
 
     // Write a diagram as a <hexboard> tag.
     function write(d) {
-        var attrs = [attr('size', d.rows === d.cols ? d.rows + 'x' + d.cols : d.rows + 'x' + d.cols)];
+        var attrs = [attr('size', d.rows + 'x' + d.cols)];
         var s, a, body;
         if ((s = visibleText(d)) !== null) {
             attrs.push(attr('visible', s));
@@ -1782,6 +1928,192 @@ var HexDiagram = (function () {
         return '<hexboard ' + attrs.join('\n  ') + (body ? '>' + body + '</hexboard>' : '\n  />');
     }
 
+    // ------------------------------------------------------------------
+    // Editing.
+
+    // A copy of a diagram.
+    function clone(d) {
+        var c = new Diagram(d.rows, d.cols);
+        c.visible = new Map(d.visible);
+        c.edges = Object.assign({}, d.edges);
+        c.coords = Object.assign({}, d.coords);
+        c.holdings = new Map(d.holdings);
+        c.labels = new Map(d.labels);
+        c.shading = new Map(d.shading);
+        c.float = d.float;
+        c.play = d.play;
+        c.tomove = d.tomove;
+        c.name = d.name;
+        c.extra = Object.assign({}, d.extra);
+        c.body = d.body;
+        return c;
+    }
+
+    function onBoard(d, p) {
+        return p.x >= 0 && p.x < d.cols && p.y >= 0 && p.y < d.rows;
+    }
+
+    // Move the cells of a diagram: f maps a point to its new place, or
+    // to null to drop the cell. Cells that end up outside the board
+    // (rows by cols) are dropped too; visible cells outside the board
+    // only add space around the diagram.
+    function mapCells(d, f, rows, cols) {
+        var board = {rows: rows, cols: cols};
+        ['visible', 'holdings', 'labels', 'shading'].forEach(function (name) {
+            var m = new Map();
+            d[name].forEach(function (v, k) {
+                var p = f(unkey(k));
+                if (p && onBoard(board, p)) {
+                    m.set(key(p.x, p.y), v);
+                }
+            });
+            d[name] = m;
+        });
+    }
+
+    // Change the values of labels, holdings, and shading.
+    function mapValues(d, name, f) {
+        d[name].forEach(function (v, k) {
+            d[name].set(k, f(v));
+        });
+    }
+
+    function mapArrows(d, f) {
+        mapValues(d, 'labels', function (label) {
+            if (typeof label === 'string' && /^arrow[0-9]+$/.test(label)) {
+                return 'arrow' + ((f(phpIntval(label.slice(5))) % 12 + 12) % 12);
+            }
+            return label;
+        });
+    }
+
+    function swapPlayers(v) {
+        return v === RED ? BLUE : v === BLUE ? RED : v;
+    }
+
+    function swapShades(v) {
+        return v === SHADE_RED ? SHADE_BLUE : v === SHADE_BLUE ? SHADE_RED : v;
+    }
+
+    // Add (n = 1) or remove (n = -1) a row or column on one side of the
+    // board. Cells move along, so that they keep their places relative
+    // to each other. Returns false if the board would be too small or
+    // too large.
+    function resize(d, side, n) {
+        var vertical = side === 'top' || side === 'bottom';
+        var rows = d.rows + (vertical ? n : 0);
+        var cols = d.cols + (vertical ? 0 : n);
+        var dx = side === 'left' ? n : 0, dy = side === 'top' ? n : 0;
+        var i, p, q, inward;
+        if (rows < 1 || cols < 1 || rows > MAX_ROWS || cols > MAX_COLS) {
+            return false;
+        }
+        mapCells(d, function (p) {
+            return {x: p.x + dx, y: p.y + dy};
+        }, rows, cols);
+        d.rows = rows;
+        d.cols = cols;
+        if (n > 0) {
+            // A new cell is visible if the cell next to it is.
+            inward = {top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0]}[side];
+            for (i = 0; i < (vertical ? cols : rows); i++) {
+                p = vertical ? {x: i, y: side === 'top' ? 0 : rows - 1} : {x: side === 'left' ? 0 : cols - 1, y: i};
+                q = {x: p.x + inward[0], y: p.y + inward[1]};
+                if (!onBoard(d, q) || d.visible.has(key(q.x, q.y))) {
+                    d.visible.set(key(p.x, p.y), true);
+                }
+            }
+        }
+        return true;
+    }
+
+    function swapSides(map, a, b) {
+        var t = map[a];
+        delete map[a];
+        if (map[b] !== undefined) {
+            map[a] = map[b];
+        }
+        delete map[b];
+        if (t !== undefined) {
+            map[b] = t;
+        }
+    }
+
+    // Turn the board by 180 degrees.
+    function rotate(d) {
+        mapCells(d, function (p) {
+            return {x: d.cols - 1 - p.x, y: d.rows - 1 - p.y};
+        }, d.rows, d.cols);
+        mapArrows(d, function (n) {
+            return n + 6;
+        });
+        [d.edges, d.coords].forEach(function (map) {
+            swapSides(map, 'top', 'bottom');
+            swapSides(map, 'left', 'right');
+        });
+    }
+
+    // Reflect the board in its long diagonal, and swap the players, so
+    // that the position stays the same.
+    function reflect(d) {
+        var t = d.rows;
+        mapCells(d, function (p) {
+            return {x: p.y, y: p.x};
+        }, d.cols, d.rows);
+        d.rows = d.cols;
+        d.cols = t;
+        // The arrow at 30 * n degrees (clockwise from up) goes to
+        // 240 - 30 * n degrees.
+        mapArrows(d, function (n) {
+            return 8 - n;
+        });
+        [d.edges, d.coords].forEach(function (map) {
+            swapSides(map, 'top', 'left');
+            swapSides(map, 'bottom', 'right');
+        });
+        swapColors(d);
+    }
+
+    // Swap the colors of stones and shading.
+    function swapColors(d) {
+        mapValues(d, 'holdings', swapPlayers);
+        mapValues(d, 'shading', swapShades);
+        d.tomove = swapPlayers(d.tomove);
+    }
+
+    // The next numbered move: the highest numbered stone, and the color
+    // and number of the next one.
+    function nextMove(d) {
+        var last = null, lastKey = null, lastPiece = null;
+        d.visible.forEach(function (v, k) {
+            var piece = d.holdings.get(k), label = d.labels.get(k);
+            if ((piece === RED || piece === BLUE) && typeof label === 'number' && label > 0 &&
+                    (last === null || label > last)) {
+                last = label;
+                lastKey = k;
+                lastPiece = piece;
+            }
+        });
+        return {
+            last: lastKey,
+            number: last === null ? 1 : last + 1,
+            color: last === null ? d.toMove() : swapPlayers(lastPiece)
+        };
+    }
+
+    // A label as typed, e.g., "a", "12", "*", or "arrow(3)". Returns
+    // 0 for no label, and null if the label is invalid.
+    function parseLabel(text) {
+        var log = [];
+        var label;
+        text = String(text).trim();
+        if (text === '' || /:/.test(text)) {
+            return text === '' ? 0 : null;
+        }
+        label = extractLabel(text + ':a1', log);
+        return log.length ? null : label;
+    }
+
     return {
         RED: RED,
         BLUE: BLUE,
@@ -1799,7 +2131,27 @@ var HexDiagram = (function () {
         checkSet: checkSet,
         rectangle: rectangle,
         key: key,
-        cellName: cellName
+        unkey: unkey,
+        cellName: cellName,
+        noLabel: noLabel,
+        labelText: labelText,
+        Renderer: Renderer,
+        SHADE_NONE: SHADE_NONE,
+        SHADE_GRAY: SHADE_GRAY,
+        SHADE_RED: SHADE_RED,
+        SHADE_BLUE: SHADE_BLUE,
+        NONE: NONE,
+        PARTIAL: PARTIAL,
+        FULL: FULL,
+        MAX_ROWS: MAX_ROWS,
+        MAX_COLS: MAX_COLS,
+        clone: clone,
+        resize: resize,
+        rotate: rotate,
+        reflect: reflect,
+        swapColors: swapColors,
+        nextMove: nextMove,
+        parseLabel: parseLabel
     };
 }());
 
@@ -1811,36 +2163,601 @@ if (typeof module !== 'undefined') {
 <script id="ui">
 (function () {
     'use strict';
-    var input = document.getElementById('input');
-    var output = document.getElementById('output');
-    var preview = document.getElementById('preview');
-    var warnings = document.getElementById('warnings');
-    var stats = document.getElementById('stats');
+    var H = HexDiagram;
+    var $ = function (id) {
+        return document.getElementById(id);
+    };
+    var input = $('input'), output = $('output'), canvas = $('canvas'), preview = $('preview');
+    var d = null;              // the diagram being edited
+    var undoStack = [], redoStack = [];
+    var tool = 'red';
+    var tags = [];             // the tags found in the input
+    var hover = null;          // the cell under the pointer
+    var drag = null;           // {mode, done: Map} while dragging
+    var geometry = null;       // the Renderer of the board on the canvas
+    var writeTimer = null;
+    var SVGNS = 'http://www.w3.org/2000/svg';
 
-    function update() {
-        var tags = HexDiagram.findTags(input.value);
-        var html = [], markup = [], warn = [];
-        tags.forEach(function (tag, i) {
-            var r = HexDiagram.parseTag(tag);
-            html.push(HexDiagram.render(r.diagram, i, []));
-            r.warnings.forEach(function (w) {
-                warn.push(w);
-            });
-            markup.push(HexDiagram.write(r.diagram));
-        });
-        preview.innerHTML = html.join('');
-        warnings.textContent = warn.length ? 'Warnings: ' + warn.join('; ') : '';
-        output.value = markup.join('\n\n');
-        stats.textContent = tags.length ? markup.join('').length + ' characters' : '';
+    // ------------------------------------------------------------------
+    // Undo.
+
+    function snapshot() {
+        undoStack.push(H.clone(d));
+        if (undoStack.length > 500) {
+            undoStack.shift();
+        }
+        redoStack = [];
     }
 
-    input.addEventListener('input', update);
-    document.getElementById('new').addEventListener('click', function () {
-        var size = document.getElementById('size').value.trim() || '5x5';
-        input.value = '<hexboard size="' + size.replace(/"/g, '') + '"/>';
-        update();
+    function undo() {
+        if (undoStack.length) {
+            redoStack.push(d);
+            d = undoStack.pop();
+            refresh();
+        }
+    }
+
+    function redo() {
+        if (redoStack.length) {
+            undoStack.push(d);
+            d = redoStack.pop();
+            refresh();
+        }
+    }
+
+    // Make a change to the diagram, which can be undone.
+    function change(f) {
+        var before = H.clone(d);
+        if (f(d) === false) {
+            d = before;
+            return;
+        }
+        undoStack.push(before);
+        redoStack = [];
+        refresh();
+    }
+
+    // ------------------------------------------------------------------
+    // Drawing.
+
+    // What the canvas shows: the whole board, with the cells that are
+    // not visible covered (see overlay), and coordinates at least at the
+    // top and left.
+    function editView() {
+        var v = H.clone(d);
+        var all = H.rectangle(d.cols, d.rows);
+        all.forEach(function (x, k) {
+            v.visible.set(k, true);
+        });
+        ['top', 'left'].forEach(function (side) {
+            if (!v.coords[side]) {
+                v.coords[side] = H.PARTIAL;
+            }
+        });
+        return v;
+    }
+
+    function hexPath(p) {
+        return 'M' + (p.x - 71) + ',' + (p.y - 41) + 'v82l71,41l71,-41v-82l-71-41z';
+    }
+
+    function svgElement(name, attrs) {
+        var e = document.createElementNS(SVGNS, name);
+        Object.keys(attrs).forEach(function (a) {
+            e.setAttribute(a, attrs[a]);
+        });
+        return e;
+    }
+
+    function drawCanvas() {
+        var v = editView();
+        var svg, overlay, row, col, k, zoom, width;
+        geometry = new H.Renderer(v);
+        canvas.innerHTML = H.render(v, 0, []);
+        svg = canvas.querySelector('svg');
+        overlay = svgElement('g', {'pointer-events': 'none'});
+        for (row = 0; row < d.rows; row++) {
+            for (col = 0; col < d.cols; col++) {
+                k = H.key(col, row);
+                if (!d.visible.has(k)) {
+                    overlay.appendChild(svgElement('path', {
+                        d: hexPath(geometry.xy(row, col)),
+                        fill: '#ffffff', 'fill-opacity': '0.8', stroke: '#bbbbbb', 'stroke-width': '5',
+                        'stroke-dasharray': '15,15'
+                    }));
+                }
+            }
+        }
+        if (hover && hover.x < d.cols && hover.y < d.rows) {
+            overlay.appendChild(svgElement('path', {
+                d: hexPath(geometry.xy(hover.y, hover.x)),
+                fill: 'none', stroke: '#ffc21a', 'stroke-width': '14'
+            }));
+        }
+        svg.appendChild(overlay);
+        // Larger than on the wiki, but not wider than the page.
+        width = parseFloat(svg.getAttribute('width'));
+        zoom = Math.max(1, Math.min(1.6, (canvas.clientWidth - 4) / width));
+        svg.setAttribute('width', Math.floor(width * zoom) + 'px');
+        svg.setAttribute('height', Math.floor(parseFloat(svg.getAttribute('height')) * zoom) + 'px');
+    }
+
+    // Show the settings of the diagram in the controls.
+    function showSettings() {
+        document.querySelectorAll('[data-edge]').forEach(function (box) {
+            box.checked = !!d.edges[box.getAttribute('data-edge')];
+        });
+        document.querySelectorAll('[data-coords]').forEach(function (sel) {
+            sel.value = String(d.coords[sel.getAttribute('data-coords')] || H.NONE);
+        });
+        $('float').value = d.float || '';
+        $('tomove').value = d.tomove === H.RED ? 'red' : d.tomove === H.BLUE ? 'blue' : '';
+        $('play').checked = d.play;
+        if (document.activeElement !== $('name')) {
+            $('name').value = d.name === null ? '' : d.name;
+        }
+        $('undo').disabled = !undoStack.length;
+        $('redo').disabled = !redoStack.length;
+    }
+
+    function writeMarkup() {
+        var markup;
+        clearTimeout(writeTimer);
+        writeTimer = null;
+        markup = H.write(d);
+        output.value = markup;
+        $('stats').textContent = markup.length + ' characters';
+        preview.innerHTML = H.render(d, 1, []);
+    }
+
+    // Writing can take a moment on large boards, so it waits for a pause
+    // in editing.
+    function scheduleWrite() {
+        clearTimeout(writeTimer);
+        writeTimer = setTimeout(writeMarkup, drag ? 400 : 120);
+    }
+
+    function refresh() {
+        drawCanvas();
+        showSettings();
+        scheduleWrite();
+        showNote();
+    }
+
+    function showNote() {
+        var frames = d.extra.moves !== undefined || /<frame\b/.test(d.body || '');
+        $('note').textContent = frames ? 'This diagram has frames (moves), which the editor does not edit ' +
+            'yet. They are kept as they are, but they do not move along when the board changes size or turns.' : '';
+    }
+
+    // ------------------------------------------------------------------
+    // Editing cells.
+
+    function cellAt(evt) {
+        var svg = canvas.querySelector('svg');
+        var pt, m, row, col, r, c, best = null, dist, p;
+        if (!svg || !geometry) {
+            return null;
+        }
+        m = svg.getScreenCTM();
+        if (!m) {
+            return null;
+        }
+        pt = svg.createSVGPoint();
+        pt.x = evt.clientX;
+        pt.y = evt.clientY;
+        pt = pt.matrixTransform(m.inverse());
+        row = Math.round((pt.y - geometry.y0 - 82) / 123);
+        for (r = row - 1; r <= row + 1; r++) {
+            col = Math.round(((pt.x - geometry.x0 - 71) / 71 - r) / 2);
+            for (c = col - 1; c <= col + 1; c++) {
+                p = geometry.xy(r, c);
+                dist = Math.pow(p.x - pt.x, 2) + Math.pow(p.y - pt.y, 2);
+                if (best === null || dist < best.dist) {
+                    best = {x: c, y: r, dist: dist};
+                }
+            }
+        }
+        if (best && best.dist < 82 * 82 && best.x >= 0 && best.x < d.cols && best.y >= 0 && best.y < d.rows) {
+            return {x: best.x, y: best.y};
+        }
+        return null;
+    }
+
+    function currentLabel() {
+        return H.parseLabel($('label').value);
+    }
+
+    // The next label after a letter or number: a, b, ..., z; 1, 2, ...
+    function nextLabel(text) {
+        var n;
+        if (/^[0-9]+$/.test(text)) {
+            return String(parseInt(text, 10) + 1);
+        }
+        if (/^[a-yA-Y]$/.test(text)) {
+            n = text.charCodeAt(0) + 1;
+            return String.fromCharCode(n);
+        }
+        return text;
+    }
+
+    function clearCell(k) {
+        d.holdings.delete(k);
+        d.labels.delete(k);
+        d.shading.delete(k);
+    }
+
+    // What a click or drag does to a cell. The first cell of a drag
+    // decides whether the drag adds or removes, as in a paint program.
+    function modeFor(k) {
+        var piece = d.holdings.get(k), label = d.labels.get(k);
+        switch (tool) {
+        case 'red':
+            return piece === H.RED ? 'remove' : 'add';
+        case 'blue':
+            return piece === H.BLUE ? 'remove' : 'add';
+        case 'label':
+            return !H.noLabel(label) && label === currentLabel() ? 'remove' : 'add';
+        case 'shade':
+            return d.shading.get(k) === parseInt($('shade').value, 10) ? 'remove' : 'add';
+        case 'visible':
+            return d.visible.has(k) ? 'remove' : 'add';
+        default:
+            return 'add';
+        }
+    }
+
+    function applyTool(k, mode) {
+        var piece = d.holdings.get(k), label, next;
+        if (!d.visible.has(k) && tool !== 'visible') {
+            return false;
+        }
+        switch (tool) {
+        case 'red':
+        case 'blue':
+            if (mode === 'remove') {
+                if (piece !== (tool === 'red' ? H.RED : H.BLUE)) {
+                    return false;
+                }
+                d.holdings.delete(k);
+            } else {
+                d.holdings.set(k, tool === 'red' ? H.RED : H.BLUE);
+            }
+            return true;
+        case 'move':
+            next = H.nextMove(d);
+            if (k === next.last) {
+                d.holdings.delete(k);
+                d.labels.delete(k);
+                return true;
+            }
+            if (piece === H.RED || piece === H.BLUE) {
+                return false;
+            }
+            d.holdings.set(k, next.color);
+            d.labels.set(k, next.number);
+            return true;
+        case 'label':
+            label = currentLabel();
+            if (label === null) {
+                $('status').textContent = 'Invalid label: ' + $('label').value;
+                return false;
+            }
+            if (mode === 'remove' || H.noLabel(label)) {
+                d.labels.delete(k);
+            } else {
+                d.labels.set(k, label);
+                if ($('increment').checked) {
+                    $('label').value = nextLabel($('label').value.trim());
+                }
+            }
+            return true;
+        case 'shade':
+            if (mode === 'remove') {
+                d.shading.delete(k);
+            } else {
+                d.shading.set(k, parseInt($('shade').value, 10));
+            }
+            return true;
+        case 'visible':
+            if (mode === 'remove') {
+                d.visible.delete(k);
+                clearCell(k);
+            } else {
+                d.visible.set(k, true);
+            }
+            return true;
+        case 'erase':
+            clearCell(k);
+            return true;
+        }
+        return false;
+    }
+
+    function showStatus(cell) {
+        var k, label, text = '';
+        if (cell) {
+            k = H.key(cell.x, cell.y);
+            text = H.cellName(cell.x, cell.y);
+            label = d.labels.get(k);
+            if (!d.visible.has(k)) {
+                text += ' (hidden)';
+            }
+            if (!H.noLabel(label)) {
+                text += ', label ' + H.labelText(label);
+            }
+        }
+        if (tool === 'move') {
+            text += (text ? ' · ' : '') + 'next move: ' + H.nextMove(d).number + ' ' +
+                (H.nextMove(d).color === H.RED ? 'red' : 'blue');
+        }
+        $('status').textContent = text;
+    }
+
+    canvas.addEventListener('pointerdown', function (evt) {
+        var cell = cellAt(evt), k, before;
+        if (!cell || evt.button !== 0) {
+            return;
+        }
+        evt.preventDefault();
+        // Take the focus from the controls, so that the keys work.
+        if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+        }
+        k = H.key(cell.x, cell.y);
+        before = H.clone(d);
+        drag = {mode: modeFor(k), done: new Map(), before: before, changed: false};
+        drag.done.set(k, true);
+        drag.changed = applyTool(k, drag.mode);
+        // Labels and moves are placed one at a time.
+        if (tool === 'move' || tool === 'label') {
+            finishDrag();
+            return;
+        }
+        canvas.setPointerCapture(evt.pointerId);
+        drawCanvas();
     });
-    document.getElementById('copy').addEventListener('click', function () {
+
+    canvas.addEventListener('pointermove', function (evt) {
+        var cell = cellAt(evt), k;
+        var same = cell && hover && cell.x === hover.x && cell.y === hover.y;
+        if (!same) {
+            hover = cell;
+            showStatus(cell);
+        }
+        if (drag && cell) {
+            k = H.key(cell.x, cell.y);
+            if (!drag.done.has(k)) {
+                drag.done.set(k, true);
+                if (applyTool(k, drag.mode)) {
+                    drag.changed = true;
+                }
+            }
+        }
+        if (!same) {
+            drawCanvas();
+        }
+    });
+
+    function finishDrag() {
+        if (!drag) {
+            return;
+        }
+        if (drag.changed) {
+            undoStack.push(drag.before);
+            redoStack = [];
+        }
+        drag = null;
+        refresh();
+        showStatus(hover);
+    }
+
+    canvas.addEventListener('pointerup', finishDrag);
+    canvas.addEventListener('pointercancel', finishDrag);
+    canvas.addEventListener('pointerleave', function () {
+        if (!drag) {
+            hover = null;
+            showStatus(null);
+            drawCanvas();
+        }
+    });
+
+    // ------------------------------------------------------------------
+    // Tools and buttons.
+
+    function setTool(name) {
+        tool = name;
+        document.querySelectorAll('button.tool').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-tool') === name);
+        });
+        showStatus(hover);
+    }
+
+    document.querySelectorAll('button.tool').forEach(function (b) {
+        b.addEventListener('click', function () {
+            setTool(b.getAttribute('data-tool'));
+        });
+    });
+    $('label').addEventListener('focus', function () {
+        setTool('label');
+    });
+    $('symbol').addEventListener('change', function () {
+        if (this.value) {
+            $('label').value = this.value;
+            this.value = '';
+            this.blur();
+            setTool('label');
+        }
+    });
+    $('shade').addEventListener('change', function () {
+        this.blur();
+        setTool('shade');
+    });
+    $('undo').addEventListener('click', undo);
+    $('redo').addEventListener('click', redo);
+
+    document.querySelectorAll('[data-resize]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var arg = b.getAttribute('data-resize').split(' ');
+            change(function (d) {
+                return H.resize(d, arg[0], parseInt(arg[1], 10));
+            });
+        });
+    });
+    $('rotate').addEventListener('click', function () {
+        change(H.rotate);
+    });
+    $('reflect').addEventListener('click', function () {
+        change(H.reflect);
+    });
+    $('swap').addEventListener('click', function () {
+        change(H.swapColors);
+    });
+    $('clear').addEventListener('click', function () {
+        change(function (d) {
+            d.holdings = new Map();
+            d.labels = new Map();
+            d.shading = new Map();
+        });
+    });
+
+    // Settings.
+    document.querySelectorAll('[data-coords]').forEach(function (sel) {
+        sel.innerHTML = '<option value="' + H.NONE + '">none</option><option value="' + H.PARTIAL +
+            '">partial</option><option value="' + H.FULL + '">full</option>';
+        sel.addEventListener('change', function () {
+            change(function (d) {
+                var v = parseInt(sel.value, 10);
+                if (v) {
+                    d.coords[sel.getAttribute('data-coords')] = v;
+                } else {
+                    delete d.coords[sel.getAttribute('data-coords')];
+                }
+            });
+        });
+    });
+    document.querySelectorAll('[data-edge]').forEach(function (box) {
+        box.addEventListener('change', function () {
+            change(function (d) {
+                d.edges[box.getAttribute('data-edge')] = box.checked;
+            });
+        });
+    });
+    $('float').addEventListener('change', function () {
+        change(function (d) {
+            d.float = $('float').value;
+        });
+    });
+    $('tomove').addEventListener('change', function () {
+        change(function (d) {
+            var v = $('tomove').value;
+            d.tomove = v === 'red' ? H.RED : v === 'blue' ? H.BLUE : null;
+        });
+    });
+    $('play').addEventListener('change', function () {
+        change(function (d) {
+            d.play = $('play').checked;
+        });
+    });
+    $('name').addEventListener('change', function () {
+        change(function (d) {
+            var v = $('name').value.trim();
+            d.name = v === '' ? null : v;
+        });
+    });
+
+    // Keyboard shortcuts, except while typing.
+    document.addEventListener('keydown', function (evt) {
+        var target = evt.target.tagName;
+        var keys = {r: 'red', b: 'blue', m: 'move', l: 'label', s: 'shade', v: 'visible', e: 'erase'};
+        if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && target !== 'TEXTAREA' && target !== 'INPUT') {
+            if (evt.key === 'z' && !evt.shiftKey) {
+                undo();
+            } else if (evt.key === 'y' || (evt.key === 'Z' || evt.key === 'z') && evt.shiftKey) {
+                redo();
+            } else {
+                return;
+            }
+            evt.preventDefault();
+            return;
+        }
+        if (evt.ctrlKey || evt.metaKey || evt.altKey || target === 'TEXTAREA' || target === 'INPUT' ||
+                target === 'SELECT') {
+            return;
+        }
+        if (keys[evt.key]) {
+            setTool(keys[evt.key]);
+            if (evt.key === 'l') {
+                $('label').focus();
+                $('label').select();
+                evt.preventDefault();
+            }
+        }
+    });
+
+    // ------------------------------------------------------------------
+    // Loading diagrams.
+
+    function load(diagram, warnings) {
+        if (d) {
+            snapshot();
+        }
+        d = diagram;
+        $('warnings').textContent = warnings && warnings.length ? 'Warnings: ' + warnings.join('; ') : '';
+        refresh();
+        writeMarkup();
+    }
+
+    function loadTag(i) {
+        var r = H.parseTag(tags[i]);
+        load(r.diagram, r.warnings);
+    }
+
+    function readInput() {
+        var choose = $('choose');
+        tags = H.findTags(input.value);
+        choose.innerHTML = '';
+        choose.hidden = tags.length < 2;
+        tags.forEach(function (tag, i) {
+            var opt = document.createElement('option');
+            opt.value = i;
+            opt.textContent = 'Diagram ' + (i + 1) + ': ' + tag.text.replace(/\s+/g, ' ').slice(0, 60);
+            choose.appendChild(opt);
+        });
+        if (tags.length) {
+            loadTag(0);
+        } else if (input.value.trim() !== '') {
+            $('warnings').textContent = 'No <hexboard> or <hex> diagram found.';
+        }
+    }
+
+    var inputTimer = null;
+    input.addEventListener('input', function () {
+        clearTimeout(inputTimer);
+        inputTimer = setTimeout(readInput, 300);
+    });
+    $('choose').addEventListener('change', function () {
+        loadTag(parseInt(this.value, 10));
+    });
+
+    function newBoard() {
+        var m = /^\s*([0-9]+)\s*(?:x\s*([0-9]+))?\s*$/.exec($('size').value);
+        var rows = m ? parseInt(m[1], 10) : 9, cols = m && m[2] ? parseInt(m[2], 10) : rows;
+        rows = Math.max(1, Math.min(H.MAX_ROWS, rows));
+        cols = Math.max(1, Math.min(H.MAX_COLS, cols));
+        load(new H.Diagram(rows, cols), []);
+    }
+
+    $('new').addEventListener('click', newBoard);
+    $('size').addEventListener('keydown', function (evt) {
+        if (evt.key === 'Enter') {
+            newBoard();
+        }
+    });
+    $('copy').addEventListener('click', function () {
+        if (writeTimer) {
+            writeMarkup();
+        }
         output.select();
         if (navigator.clipboard) {
             navigator.clipboard.writeText(output.value);
@@ -1848,7 +2765,12 @@ if (typeof module !== 'undefined') {
             document.execCommand('copy');
         }
     });
-    update();
+    window.addEventListener('resize', drawCanvas);
+
+    setTool('red');
+    newBoard();
+    undoStack = [];
+    showSettings();
 }());
 </script>
 </body>
