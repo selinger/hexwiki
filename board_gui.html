@@ -81,6 +81,23 @@ button.small {
 #label {
     width: 5em;
 }
+/* As on the wiki (MediaWiki's shared.css). */
+#preview .tright {
+    clear: right;
+    float: right;
+    margin: 0.5em 0 1.3em 1.4em;
+}
+#preview .tleft {
+    clear: left;
+    float: left;
+    margin: 0.5em 1.4em 1.3em 0;
+}
+#preview {
+    overflow: hidden;
+}
+#preview .sample {
+    color: #999;
+}
 #help {
     color: #555;
     font-size: 12px;
@@ -148,7 +165,10 @@ left <button class="small" data-resize="left 1" title="Add a column on the left"
 right <button class="small" data-resize="right 1" title="Add a column on the right">+</button><button class="small" data-resize="right -1" title="Remove the right column">−</button>
 </span>
 <span class="group">
-<button id="rotate" title="Turn the board by 180 degrees">Rotate</button>
+<b>Turn</b>
+<button id="left60" title="Turn the shape by 60 degrees counterclockwise; edges and coordinates need to be adjusted">⟲ 60°</button>
+<button id="right60" title="Turn the shape by 60 degrees clockwise; edges and coordinates need to be adjusted">⟳ 60°</button>
+<button id="rotate" title="Turn the board by 180 degrees">180°</button>
 <button id="reflect" title="Reflect in the long diagonal and swap colors: the same position, seen from the other player">Mirror</button>
 <button id="swap" title="Swap the colors of stones and shading">Swap colors</button>
 <button id="clear" title="Remove all stones, labels, and shading">Clear</button>
@@ -2053,6 +2073,45 @@ var HexDiagram = (function () {
         });
     }
 
+    // Turn the shape of the board by 60 degrees, clockwise (dir = 1) or
+    // counterclockwise (dir = -1). The board becomes the smallest one
+    // that holds the visible cells. Edges and coordinates stay as they
+    // are, so they usually need to be adjusted. Returns false if the
+    // board would be too large, or nothing is visible.
+    function rotate60(d, dir) {
+        var f = dir > 0 ? function (p) {
+            return {x: -p.y, y: p.x + p.y};
+        } : function (p) {
+            return {x: p.x + p.y, y: -p.x};
+        };
+        var minx = null, maxx = null, miny = null, maxy = null, rows, cols;
+        d.visible.forEach(function (v, k) {
+            var q = f(unkey(k));
+            if (minx === null || q.x < minx) { minx = q.x; }
+            if (maxx === null || q.x > maxx) { maxx = q.x; }
+            if (miny === null || q.y < miny) { miny = q.y; }
+            if (maxy === null || q.y > maxy) { maxy = q.y; }
+        });
+        if (minx === null) {
+            return false;
+        }
+        rows = maxy - miny + 1;
+        cols = maxx - minx + 1;
+        if (rows > MAX_ROWS || cols > MAX_COLS) {
+            return false;
+        }
+        mapCells(d, function (p) {
+            var q = f(p);
+            return {x: q.x - minx, y: q.y - miny};
+        }, rows, cols);
+        d.rows = rows;
+        d.cols = cols;
+        mapArrows(d, function (n) {
+            return n + 2 * dir;
+        });
+        return true;
+    }
+
     // Reflect the board in its long diagonal, and swap the players, so
     // that the position stays the same.
     function reflect(d) {
@@ -2148,6 +2207,7 @@ var HexDiagram = (function () {
         clone: clone,
         resize: resize,
         rotate: rotate,
+        rotate60: rotate60,
         reflect: reflect,
         swapColors: swapColors,
         nextMove: nextMove,
@@ -2221,18 +2281,12 @@ if (typeof module !== 'undefined') {
     // Drawing.
 
     // What the canvas shows: the whole board, with the cells that are
-    // not visible covered (see overlay), and coordinates at least at the
-    // top and left.
+    // not visible covered (see drawCanvas).
     function editView() {
         var v = H.clone(d);
         var all = H.rectangle(d.cols, d.rows);
         all.forEach(function (x, k) {
             v.visible.set(k, true);
-        });
-        ['top', 'left'].forEach(function (side) {
-            if (!v.coords[side]) {
-                v.coords[side] = H.PARTIAL;
-            }
         });
         return v;
     }
@@ -2251,19 +2305,24 @@ if (typeof module !== 'undefined') {
 
     function drawCanvas() {
         var v = editView();
-        var svg, overlay, row, col, k, zoom, width;
+        var svg, overlay, hatch, row, col, k, zoom, width;
         geometry = new H.Renderer(v);
         canvas.innerHTML = H.render(v, 0, []);
         svg = canvas.querySelector('svg');
         overlay = svgElement('g', {'pointer-events': 'none'});
+        // Cells that are not visible are hatched.
+        hatch = svgElement('pattern', {id: 'editor-hatch', patternUnits: 'userSpaceOnUse', width: '30', height: '30',
+            patternTransform: 'rotate(45)'});
+        hatch.appendChild(svgElement('rect', {width: '30', height: '30', fill: '#e2e2e2'}));
+        hatch.appendChild(svgElement('line', {x1: '0', y1: '0', x2: '0', y2: '30', stroke: '#a8a8a8', 'stroke-width': '12'}));
+        overlay.appendChild(hatch);
         for (row = 0; row < d.rows; row++) {
             for (col = 0; col < d.cols; col++) {
                 k = H.key(col, row);
                 if (!d.visible.has(k)) {
                     overlay.appendChild(svgElement('path', {
                         d: hexPath(geometry.xy(row, col)),
-                        fill: '#ffffff', 'fill-opacity': '0.8', stroke: '#bbbbbb', 'stroke-width': '5',
-                        'stroke-dasharray': '15,15'
+                        fill: 'url(#editor-hatch)', stroke: '#999999', 'stroke-width': '5'
                     }));
                 }
             }
@@ -2284,6 +2343,7 @@ if (typeof module !== 'undefined') {
 
     // Show the settings of the diagram in the controls.
     function showSettings() {
+        var auto;
         document.querySelectorAll('[data-edge]').forEach(function (box) {
             box.checked = !!d.edges[box.getAttribute('data-edge')];
         });
@@ -2292,12 +2352,30 @@ if (typeof module !== 'undefined') {
         });
         $('float').value = d.float || '';
         $('tomove').value = d.tomove === H.RED ? 'red' : d.tomove === H.BLUE ? 'blue' : '';
+        // Show what "auto" means for this diagram.
+        auto = H.clone(d);
+        auto.tomove = null;
+        $('tomove').options[0].textContent = 'auto (' + (auto.toMove() === H.RED ? 'red' : 'blue') + ')';
         $('play').checked = d.play;
         if (document.activeElement !== $('name')) {
             $('name').value = d.name === null ? '' : d.name;
         }
         $('undo').disabled = !undoStack.length;
         $('redo').disabled = !redoStack.length;
+    }
+
+    // The diagram as on the wiki, with some text around it to show how
+    // it floats.
+    function previewHtml() {
+        var text = '<span class="sample">' + new Array(5).join('Text of the wiki page, around the diagram. ') + '</span>';
+        var board = H.render(d, 1, []);
+        if (d.float === 'inline') {
+            return '<div>' + text + board + text + '</div>';
+        }
+        if (d.float === 'left' || d.float === 'right') {
+            return board + '<p>' + text + text + text + '</p>';
+        }
+        return board;
     }
 
     function writeMarkup() {
@@ -2307,7 +2385,7 @@ if (typeof module !== 'undefined') {
         markup = H.write(d);
         output.value = markup;
         $('stats').textContent = markup.length + ' characters';
-        preview.innerHTML = H.render(d, 1, []);
+        preview.innerHTML = previewHtml();
     }
 
     // Writing can take a moment on large boards, so it waits for a pause
@@ -2606,6 +2684,16 @@ if (typeof module !== 'undefined') {
     });
     $('rotate').addEventListener('click', function () {
         change(H.rotate);
+    });
+    $('left60').addEventListener('click', function () {
+        change(function (d) {
+            return H.rotate60(d, -1);
+        });
+    });
+    $('right60').addEventListener('click', function () {
+        change(function (d) {
+            return H.rotate60(d, 1);
+        });
     });
     $('reflect').addEventListener('click', function () {
         change(H.reflect);

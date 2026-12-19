@@ -8,8 +8,8 @@
 //    (apart from warnings).
 //
 // 3. Editing: turning, reflecting, and resizing diagrams must give
-//    diagrams that hexboard.php draws as the editor does, and doing an
-//    operation twice (or undoing it) must give the original diagram.
+//    diagrams that hexboard.php draws as the editor does, and undoing
+//    an operation must give the original diagram.
 //
 // Usage: node gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
 //
@@ -91,8 +91,18 @@ function offBoard(d) {
     });
 }
 
+// Turning by 60 degrees makes the board as small as the visible cells
+// allow, so it is only undone if they reach all sides of the board.
+function fills(d) {
+    const ps = Array.from(d.visible.keys()).map(H.unkey);
+    return ps.some(p => p.x === 0) && ps.some(p => p.y === 0) &&
+        ps.some(p => p.x === d.cols - 1) && ps.some(p => p.y === d.rows - 1);
+}
+
 const ops = {
     rotate: d => H.rotate(d),
+    rotate60: d => H.rotate60(d, 1),
+    rotate360: d => [1, 1, 1, 1, 1, 1].every(dir => H.rotate60(d, dir)),
     reflect: d => H.reflect(d),
     swap: d => H.swapColors(d),
     grow: d => H.resize(d, 'top', 1) && H.resize(d, 'right', 1),
@@ -100,6 +110,8 @@ const ops = {
 };
 const inverse = {
     rotate: d => H.rotate(d),
+    rotate60: d => H.rotate60(d, -1),
+    rotate360: d => true,
     reflect: d => H.reflect(d),
     swap: d => H.swapColors(d),
     grow: d => H.resize(d, 'top', -1) && H.resize(d, 'right', -1),
@@ -115,7 +127,7 @@ for (const name of Object.keys(ops)) {
             return;
         }
         count++;
-        if (inverse[name] && !offBoard(orig)) {
+        if (inverse[name] && !offBoard(orig) && !(/^rotate[36]/.test(name) && !fills(orig))) {
             icount++;
             const back = H.clone(t);
             inverse[name](back);
