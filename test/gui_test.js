@@ -141,12 +141,30 @@ const ops = {
         H.syncFrame(d);
         return true;
     },
+    // The same, changing only the frames edited.
+    editonly: d => {
+        if (!d.frames) {
+            return false;
+        }
+        H.goToFrame(d, 0);
+        const empty = Array.from(d.visible.keys()).filter(k => !d.holdings.has(k));
+        d.holdings.set(empty[empty.length - 1], H.RED);
+        H.syncFrame(d, true);
+        H.goToFrame(d, d.frames.list.length >> 1);
+        const stone = Array.from(d.holdings.keys())[0];
+        d.holdings.delete(stone);
+        d.labels.delete(stone);
+        H.syncFrame(d, true);
+        return true;
+    },
     frames: d => {
         if (!d.frames || d.frames.list.length < 3) {
             return false;
         }
         H.goToFrame(d, 1);
         H.deleteFrame(d);
+        H.goToFrame(d, d.frames.list.length >> 1);
+        H.deleteFrame(d, true);
         H.insertFrame(d);
         d.frames.list[d.frames.current].comment = 'New';
         return true;

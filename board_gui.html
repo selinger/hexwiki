@@ -265,8 +265,11 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <button class="small" id="frame-next" title="Next frame (Page Down)">▶</button>
 <button class="small" id="frame-last" title="Last frame (End)">⏭</button>
 <button id="frame-insert" title="Add a frame after this one, with the same position, to change (f)">New frame</button>
-<button id="frame-delete" title="Delete this frame; the frames after it keep their positions">Delete frame</button>
+<button id="frame-delete" title="Delete this frame; see Edits change">Delete frame</button>
 </span>
+<span class="group" data-frames><label title="Whether changes to this frame, and deleting it, also change the frames after it">Edits change <select id="frame-scope">
+<option value="later">this and later frames</option><option value="this">this frame only</option>
+</select></label></span>
 <span class="group" data-frames><label title="The frame that the wiki shows first">Shown first <select id="frame-initial"></select></label></span>
 <span class="group" data-frames><label title="The player to move in this frame, when the board is played on">To move here <select id="frame-tomove">
 <option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
@@ -305,8 +308,9 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 places a stone of the other color.<br>
 Frames: <kbd>←</kbd> and <kbd>→</kbd> (or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>) go to the previous
 and next frame, <kbd>Home</kbd>
-and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame. Changes to a frame carry over
-into the frames after it, up to the first one that changes the same cell.<br>
+and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame. With "Edits change: this and
+later frames", changes to a frame, and deleting it, carry over into the frames after it, up to the first
+one that changes the same cell itself.<br>
 Selecting: drag to select cells, with <kbd>Shift</kbd> to add to the selection; <kbd>Ctrl+A</kbd>
 selects all. Drag the selection, or use the arrow keys, to move it; drag with <kbd>Ctrl</kbd> or
 <kbd>Alt</kbd> to move a copy, or press <kbd>d</kbd> (Duplicate) for a copy to move. Turn, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
@@ -696,15 +700,16 @@ var HexDiagram = (function () {
         return label === undefined || label === '' || label === 0 || label === '0';
     }
 
-    // Board::toMove(): whose turn it is (a heuristic, unless tomove is
-    // given).
-    Diagram.prototype.toMove = function () {
+    // Whether toMove() follows from tomove or from the numbered stones,
+    // rather than from a guess (which may change).
+    Diagram.prototype.toMoveCertain = function () {
+        return this.tomove !== null || this.lastNumbered() !== null;
+    };
+
+    // The player with the highest numbered stone, if only one has it.
+    Diagram.prototype.lastNumbered = function () {
         var self = this;
-        var highest = null, player = null, red = 0, blue = 0;
-        var redEdges, blueEdges;
-        if (this.tomove !== null) {
-            return this.tomove;
-        }
+        var highest = null, player = null;
         this.visible.forEach(function (v, k) {
             var piece = self.holdings.get(k) || BLANK;
             var label = self.labels.has(k) ? self.labels.get(k) : '';
@@ -720,6 +725,19 @@ var HexDiagram = (function () {
                 player = null;
             }
         });
+        return player;
+    };
+
+    // Board::toMove(): whose turn it is (a heuristic, unless tomove is
+    // given).
+    Diagram.prototype.toMove = function () {
+        var self = this;
+        var player, red = 0, blue = 0;
+        var redEdges, blueEdges;
+        if (this.tomove !== null) {
+            return this.tomove;
+        }
+        player = this.lastNumbered();
         if (player !== null) {
             return player === RED ? BLUE : RED;
         }
@@ -1420,14 +1438,45 @@ var HexDiagram = (function () {
             initial = 'last';
             k = n - 1;
         }
-        list.forEach(function (f) {
+        list.forEach(function (f, j) {
             delete f.next;
             delete f.movecolor;
+            f.own = changedCells(j ? list[j - 1] : null, f);
         });
         d.frames = {list: list, initial: initial, current: k};
         d.holdings = new Map(list[k].holdings);
         d.labels = new Map(list[k].labels);
         d.shading = new Map(list[k].shading);
+    }
+
+    // For editing, each frame keeps the cells that it changes, in each
+    // layer: its own cells, which do not take changes from the frames
+    // before it (see syncFrame). The markup has only the positions, so
+    // these start out as the cells that differ from the frame before,
+    // or all cells of the first frame.
+    function changedCells(prev, f) {
+        var own = {};
+        ['holdings', 'labels', 'shading'].forEach(function (name) {
+            var set = new Set();
+            f[name].forEach(function (v, k) {
+                if (!prev || prev[name].get(k) !== v) {
+                    set.add(k);
+                }
+            });
+            if (prev) {
+                prev[name].forEach(function (v, k) {
+                    if (!f[name].has(k)) {
+                        set.add(k);
+                    }
+                });
+            }
+            own[name] = set;
+        });
+        return own;
+    }
+
+    function copyOwn(own) {
+        return {holdings: new Set(own.holdings), labels: new Set(own.labels), shading: new Set(own.shading)};
     }
 
     // The index of the frame shown first.
@@ -2519,7 +2568,7 @@ var HexDiagram = (function () {
 
     function cloneState(st) {
         return {holdings: new Map(st.holdings), labels: new Map(st.labels), shading: new Map(st.shading),
-            next: st.next, pending: st.pending, counter: st.counter};
+            next: st.next, pending: st.pending, counter: st.counter, guessed: st.guessed};
     }
 
     // The label part of a move: empty if the automatic number gives the
@@ -2545,7 +2594,7 @@ var HexDiagram = (function () {
         var view = Object.assign(Object.create(Object.getPrototypeOf(d)), d, {holdings: base.holdings,
             labels: base.labels, shading: base.shading});
         var st = {holdings: new Map(base.holdings), labels: new Map(base.labels), shading: new Map(base.shading),
-            next: view.toMove(), pending: null, counter: null};
+            next: view.toMove(), pending: null, counter: null, guessed: !view.toMoveCertain()};
         var results = [];  // {movecolor, next, tomove} for each frame
         function same(stt, pos) {
             var diff = positionDiff(d, stt, pos);
@@ -2576,12 +2625,17 @@ var HexDiagram = (function () {
                 return null;
             }
             t.movecolor = res.movecolor;
+            // A move, or a tomove, sets the next player for certain.
+            if (item.tomove !== undefined ||
+                    item.move !== undefined && (item.move.charAt(0) !== '{' || res.dot !== null)) {
+                t.guessed = false;
+            }
             return t;
         }
         for (k = 0; k < n; k++) {
             var f = list[k], prev = k ? framePosition(d, k - 1) : null, pos = framePosition(d, k);
             var cands = [], diff, text, c, label, tm, done = null, i, q, p, X;
-            tm = f.explicit || forced[k] ? {tomove: f.tomove} : {};
+            tm = forced[k] ? {tomove: f.tomove} : {};
             if (k === 0) {
                 cands.push({});
             } else {
@@ -2594,7 +2648,10 @@ var HexDiagram = (function () {
                     X = holdingOf(pos, c);
                     label = moveLabel(pos.labels.get(c), st);
                     if (X !== BLANK && holdingOf(prev, c) !== X && label !== null) {
-                        cands.push({move: (X === st.next ? '' : X === RED ? 'R ' : 'B ') + label + nameOf(c)});
+                        // Without a color, the move would rely on a guess.
+                        if (X === st.next && !st.guessed) {
+                            cands.push({move: label + nameOf(c)});
+                        }
                         cands.push({move: (X === RED ? 'R ' : 'B ') + label + nameOf(c)});
                     }
                 }
@@ -2634,7 +2691,7 @@ var HexDiagram = (function () {
             if (!done) {
                 return null;
             }
-            results.push({movecolor: k ? done.movecolor : null, next: done.next,
+            results.push({movecolor: k ? done.movecolor : null, next: done.next, guessed: done.guessed,
                 tomove: cands[i - 1].tomove !== undefined ? cands[i - 1].tomove : null});
             st = done;
             st.movecolor = undefined;
@@ -2642,13 +2699,21 @@ var HexDiagram = (function () {
                 st.counter++;
             }
         }
-        // Whose turn it is in each frame, as in parseFrames().
+        // Whose turn it is in each frame, as in parseFrames(), and
+        // whether that follows from the stable rules rather than a guess.
         results.forEach(function (r, k) {
+            r.certain = true;
             if (r.tomove === null) {
-                r.tomove = k + 1 < n && results[k + 1].movecolor !== null ? results[k + 1].movecolor : r.next;
+                if (k + 1 < n && results[k + 1].movecolor !== null) {
+                    r.tomove = results[k + 1].movecolor;
+                } else {
+                    r.tomove = r.next;
+                    r.certain = !r.guessed;
+                }
             }
         });
-        return {items: out, tomove: results.map(function (r) { return r.tomove; })};
+        return {items: out, tomove: results.map(function (r) { return r.tomove; }),
+            certain: results.map(function (r) { return r.certain; })};
     }
 
     // A comment as markup. A <frame> or </frame> tag would end the
@@ -2661,7 +2726,7 @@ var HexDiagram = (function () {
     // The frames as markup: {moves, body}, one of which is null.
     function framesMarkup(d) {
         var list = d.frames.list, forced = list.map(function () { return false; });
-        var short = !list.some(function (f) { return f.comment !== null || f.explicit; });
+        var short = !list.some(function (f) { return f.comment !== null; });
         var enc, k, bad, anyDot = false;
         for (;;) {
             enc = encodeFrames(d, short, forced, anyDot);
@@ -2679,7 +2744,9 @@ var HexDiagram = (function () {
             }
             bad = -1;
             for (k = 0; k < list.length && bad < 0; k++) {
-                if (list[k].tomove !== null && enc.tomove[k] !== list[k].tomove && !forced[k]) {
+                // A player to move that was given is written, unless the
+                // stable rules give it anyway.
+                if (list[k].explicit && (enc.tomove[k] !== list[k].tomove || !enc.certain[k]) && !forced[k]) {
                     bad = k;
                 }
             }
@@ -2737,7 +2804,9 @@ var HexDiagram = (function () {
         if (d.float) {
             attrs.push(attr('float', d.float));
         }
-        if (d.tomove !== null) {
+        // Likewise for the diagram: the highest numbered stone is a
+        // stable rule.
+        if (d.tomove !== null && d.lastNumbered() !== swapPlayers(d.tomove)) {
             attrs.push(attr('tomove', d.tomove === RED ? 'red' : 'blue'));
         }
         if (!d.play) {
@@ -2781,7 +2850,7 @@ var HexDiagram = (function () {
         c.body = d.body;
         if (d.frames) {
             c.frames = {initial: d.frames.initial, current: d.frames.current, list: d.frames.list.map(function (f) {
-                return Object.assign({}, f, newPosition(f.holdings, f.labels, f.shading));
+                return Object.assign({}, f, newPosition(f.holdings, f.labels, f.shading), {own: copyOwn(f.own)});
             })};
         }
         return c;
@@ -2795,10 +2864,12 @@ var HexDiagram = (function () {
 
     // Editing changes d's own maps, which hold the position of the
     // current frame; its entry in the list keeps the position from
-    // before. Carry the changes over into the list, and into the later
-    // frames, up to the first frame that changes the cell otherwise.
-    // Returns true if anything changed.
-    function syncFrame(d) {
+    // before. Carry the changes over into the list. The changed cells
+    // become the frame's own; the later frames take the changes, up to
+    // the first one that has the cell as its own. With onlyThis, they
+    // keep their positions instead: the next frame gets the cell as its
+    // own. Returns true if anything changed.
+    function syncFrame(d, onlyThis) {
         var list, cur, base, changed = false;
         if (!d.frames) {
             return false;
@@ -2816,13 +2887,14 @@ var HexDiagram = (function () {
                     return;
                 }
                 changed = true;
-                for (j = cur + 1; j < list.length && list[j][name].get(k) === a; j++) {
-                    if (b === undefined) {
-                        list[j][name].delete(k);
-                    } else {
-                        list[j][name].set(k, b);
+                base.own[name].add(k);
+                if (onlyThis) {
+                    if (cur + 1 < list.length) {
+                        list[cur + 1].own[name].add(k);
                     }
+                    return;
                 }
+                carry(list, cur + 1, name, k, b);
             });
             base[name] = new Map(now);
         });
@@ -2830,6 +2902,18 @@ var HexDiagram = (function () {
             resetFrames(d);
         }
         return changed;
+    }
+
+    // Set a cell of a layer to v in frame j and the frames after it, up
+    // to the first one that has the cell as its own.
+    function carry(list, j, name, k, v) {
+        for (; j < list.length && !list[j].own[name].has(k); j++) {
+            if (v === undefined) {
+                list[j][name].delete(k);
+            } else {
+                list[j][name].set(k, v);
+            }
+        }
     }
 
     // Show frame k.
@@ -2852,13 +2936,16 @@ var HexDiagram = (function () {
         var f, k;
         if (!d.frames) {
             d.frames = {list: [], initial: 'last', current: 0};
-            d.frames.list.push(Object.assign({dot: undefined, tomove: null, explicit: false, comment: null},
-                newPosition(d.holdings, d.labels, d.shading)));
+            f = Object.assign({dot: undefined, tomove: null, explicit: false, comment: null},
+                newPosition(d.holdings, d.labels, d.shading));
+            f.own = changedCells(null, f);
+            d.frames.list.push(f);
         }
         syncFrame(d);
         k = d.frames.current + 1;
         f = Object.assign({dot: undefined, tomove: null, explicit: false, comment: null},
             newPosition(d.holdings, d.labels, d.shading));
+        f.own = changedCells(f, f);
         d.frames.list.splice(k, 0, f);
         if (typeof d.frames.initial === 'number' && d.frames.initial >= k) {
             d.frames.initial++;
@@ -2867,18 +2954,34 @@ var HexDiagram = (function () {
         goToFrame(d, k);
     }
 
-    // Delete the current frame and show the one before it; the frames
-    // that follow keep their positions. Without frames left, the
-    // diagram shows the position of the deleted one; a single frame
-    // left without a comment or player to move is no longer needed.
-    function deleteFrame(d) {
-        var list = d.frames.list, k = d.frames.current;
-        syncFrame(d);
+    // Delete the current frame and show the one before it. Its changes
+    // go from the later frames too, up to the first one that has the
+    // cell as its own; with onlyThis, the later frames keep their
+    // positions instead. Without frames left, the diagram shows the
+    // position of the deleted one; a single frame left without a
+    // comment or player to move is no longer needed.
+    function deleteFrame(d, onlyThis) {
+        var list = d.frames.list, k = d.frames.current, f = list[k];
+        syncFrame(d, onlyThis);
         if (list.length === 1) {
             d.frames = null;
             return;
         }
+        ['holdings', 'labels', 'shading'].forEach(function (name) {
+            f.own[name].forEach(function (c) {
+                if (onlyThis) {
+                    if (k + 1 < list.length) {
+                        list[k + 1].own[name].add(c);
+                    }
+                } else {
+                    carry(list, k + 1, name, c, k ? list[k - 1][name].get(c) : undefined);
+                }
+            });
+        });
         list.splice(k, 1);
+        if (k === 0) {
+            list[0].own = changedCells(null, list[0]);
+        }
         if (typeof d.frames.initial === 'number' && (d.frames.initial > k || d.frames.initial === list.length)) {
             d.frames.initial--;
         }
@@ -2948,10 +3051,20 @@ var HexDiagram = (function () {
                 pos[name] = m;
             });
         });
-        // The last-move dots move with their stones.
+        // The last-move dots and the frames' own cells move with them.
         if (d.frames) {
             d.frames.list.forEach(function (fr) {
                 var p;
+                ['holdings', 'labels', 'shading'].forEach(function (name) {
+                    var set = new Set();
+                    fr.own[name].forEach(function (k) {
+                        var q = f(unkey(k));
+                        if (q && onBoard(board, q)) {
+                            set.add(key(q.x, q.y));
+                        }
+                    });
+                    fr.own[name] = set;
+                });
                 if (fr.dot !== null && fr.dot !== undefined) {
                     p = f(unkey(fr.dot));
                     fr.dot = p && onBoard(board, p) ? key(p.x, p.y) : undefined;
@@ -3373,6 +3486,7 @@ if (typeof module !== 'undefined') {
     function change(f) {
         var before;
         drop();
+        H.syncFrame(d, onlyThis());
         moveNext = lastMove = null;
         before = H.clone(d);
         if (f(d) === false) {
@@ -3736,7 +3850,7 @@ if (typeof module !== 'undefined') {
         var markup, c = current(), parsed;
         clearTimeout(writeTimer);
         writeTimer = null;
-        H.syncFrame(c);
+        H.syncFrame(c, onlyThis());
         try {
             markup = H.write(c);
         } catch (e) {
@@ -3767,7 +3881,7 @@ if (typeof module !== 'undefined') {
 
     function refresh() {
         if (!floating) {
-            H.syncFrame(d);
+            H.syncFrame(d, onlyThis());
         }
         drawCanvas();
         showSettings();
@@ -3986,7 +4100,7 @@ if (typeof module !== 'undefined') {
         moveNext = {number: numbered ? label : nextMove().number, color: piece};
         lastMove = null;
         if (framed) {
-            H.deleteFrame(d);
+            H.deleteFrame(d, onlyThis());
         } else {
             d.holdings.delete(k);
             if (numbered) {
@@ -4359,11 +4473,19 @@ if (typeof module !== 'undefined') {
     });
 
     // Frames.
+
+    // Whether edits change only the current frame, or the later frames
+    // too.
+    function onlyThis() {
+        return $('frame-scope').value === 'this';
+    }
+
     function goFrame(k) {
         if (!d.frames || k < 0 || k >= d.frames.list.length) {
             return;
         }
         drop();
+        H.syncFrame(d, onlyThis());
         H.goToFrame(d, k);
         moveNext = lastMove = null;
         refresh();
@@ -4389,7 +4511,7 @@ if (typeof module !== 'undefined') {
             if (!d.frames) {
                 return false;
             }
-            H.deleteFrame(d);
+            H.deleteFrame(d, onlyThis());
         });
     });
     $('frame-initial').addEventListener('change', function () {
