@@ -276,7 +276,7 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <label title="The next move">next <input id="move-number" title="The number of the next move"></label>
 <select id="move-color" title="The color of the next move"><option value="red">red</option><option value="blue">blue</option></select>
 <label title="Each move goes into a new frame, after the current one"><input type="checkbox" id="move-frames"> new frame for each</label>
-<button id="renumber" title="Change the numbers of all numbered stones, in all frames, so that they start from a given number">Renumber…</button>
+<button id="renumber" title="Make the numbers of all numbered stones, in all frames, higher or lower">Shift numbers…</button>
 </span>
 </div>
 <div class="row" data-frames>
@@ -301,8 +301,10 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 
 <p id="help">Keys: <kbd>r</kbd> red, <kbd>b</kbd> blue, <kbd>m</kbd> moves, <kbd>l</kbd> label,
 <kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>x</kbd> select, <kbd>Ctrl+Z</kbd> undo,
-<kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back.<br>
-Frames: <kbd>Page Up</kbd> and <kbd>Page Down</kbd> go to the previous and next frame, <kbd>Home</kbd>
+<kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back. <kbd>Shift</kbd>-click
+places a stone of the other color.<br>
+Frames: <kbd>←</kbd> and <kbd>→</kbd> (or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>) go to the previous
+and next frame, <kbd>Home</kbd>
 and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame. Changes to a frame carry over
 into the frames after it, up to the first one that changes the same cell.<br>
 Selecting: drag to select cells, with <kbd>Shift</kbd> to add to the selection; <kbd>Ctrl+A</kbd>
@@ -2649,6 +2651,13 @@ var HexDiagram = (function () {
         return {items: out, tomove: results.map(function (r) { return r.tomove; })};
     }
 
+    // A comment as markup. A <frame> or </frame> tag would end the
+    // comment, and </hexboard> the diagram, so they are written as
+    // text, which the wiki shows the same.
+    function commentMarkup(c) {
+        return c.replace(/<(?=\/?frame\b|\/hexboard\b)/gi, '&lt;');
+    }
+
     // The frames as markup: {moves, body}, one of which is null.
     function framesMarkup(d) {
         var list = d.frames.list, forced = list.map(function () { return false; });
@@ -2694,7 +2703,7 @@ var HexDiagram = (function () {
             if (item.tomove !== undefined) {
                 a += ' tomove="' + (item.tomove === RED ? 'red' : 'blue') + '"';
             }
-            return '<frame' + a + (list[k].comment !== null ? '>' + list[k].comment + '</frame>' : '/>');
+            return '<frame' + a + (list[k].comment !== null ? '>' + commentMarkup(list[k].comment) + '</frame>' : '/>');
         }).join('\n') + '\n'};
     }
 
@@ -2880,10 +2889,10 @@ var HexDiagram = (function () {
         }
     }
 
-    // Change the numbers of the numbered stones, in all frames, so that
-    // the lowest one is first. Returns false if there are none.
-    function renumber(d, first) {
-        var low = null, delta;
+    // Add delta to the numbers of the numbered stones, in all frames.
+    // Returns false if there are none, or if a number would drop below 1.
+    function renumber(d, delta) {
+        var low = null;
         syncFrame(d);
         positions(d).forEach(function (pos) {
             pos.labels.forEach(function (v, k) {
@@ -2892,10 +2901,9 @@ var HexDiagram = (function () {
                 }
             });
         });
-        if (low === null) {
+        if (low === null || low + delta < 1) {
             return false;
         }
-        delta = first - low;
         mapValues(d, 'labels', function (v) {
             return typeof v === 'number' && v > 0 ? v + delta : v;
         });
@@ -3328,6 +3336,7 @@ if (typeof module !== 'undefined') {
     var moveNext = null;       // {number, color} of the next move, if not the default
     var lastMove = null;       // {key, color}: the last move placed, to take back
     var commentEdit = false;   // whether the comment is being typed (one undo step)
+    var flip = false;          // whether Shift gives stones the other color
 
     // ------------------------------------------------------------------
     // Undo.
@@ -3836,9 +3845,8 @@ if (typeof module !== 'undefined') {
         var piece = d.holdings.get(k), label = d.labels.get(k);
         switch (tool) {
         case 'red':
-            return piece === H.RED ? 'remove' : 'add';
         case 'blue':
-            return piece === H.BLUE ? 'remove' : 'add';
+            return piece === stoneColor() ? 'remove' : 'add';
         case 'label':
             return !H.noLabel(label) && label === currentLabel() ? 'remove' : 'add';
         case 'shade':
@@ -3850,6 +3858,12 @@ if (typeof module !== 'undefined') {
         }
     }
 
+    // The color of the Red and Blue tools; Shift gives the other one,
+    // as on the wiki.
+    function stoneColor() {
+        return (tool === 'red') !== flip ? H.RED : H.BLUE;
+    }
+
     function applyTool(k, mode) {
         var piece = d.holdings.get(k), label, next;
         if (!d.visible.has(k) && tool !== 'visible') {
@@ -3859,12 +3873,12 @@ if (typeof module !== 'undefined') {
         case 'red':
         case 'blue':
             if (mode === 'remove') {
-                if (piece !== (tool === 'red' ? H.RED : H.BLUE)) {
+                if (piece !== stoneColor()) {
                     return false;
                 }
                 d.holdings.delete(k);
             } else {
-                d.holdings.set(k, tool === 'red' ? H.RED : H.BLUE);
+                d.holdings.set(k, stoneColor());
             }
             return true;
         case 'move':
@@ -3875,6 +3889,9 @@ if (typeof module !== 'undefined') {
                 return false;
             }
             next = nextMove();
+            if (flip) {
+                next = {number: next.number, color: next.color === H.RED ? H.BLUE : H.RED};
+            }
             if ($('move-frames').checked) {
                 H.insertFrame(d);
             }
@@ -4033,6 +4050,7 @@ if (typeof module !== 'undefined') {
             return;
         }
         before = H.clone(d);
+        flip = evt.shiftKey;
         drag = {mode: modeFor(k), done: new Map(), before: before, changed: false};
         drag.done.set(k, true);
         drag.changed = applyTool(k, drag.mode);
@@ -4428,8 +4446,9 @@ if (typeof module !== 'undefined') {
         });
     });
     $('renumber').addEventListener('click', function () {
-        var n = parseInt(window.prompt('Number of the first numbered stone:', '1'), 10), done = false;
-        if (!(n > 0)) {
+        var n = parseInt(window.prompt('Add this to the numbers of all numbered stones ' +
+            '(a negative number lowers them):', '1'), 10), done = false;
+        if (!n) {
             return;
         }
         change(function (d) {
@@ -4437,7 +4456,7 @@ if (typeof module !== 'undefined') {
             return done;
         });
         if (!done) {
-            $('status').textContent = 'There are no numbered stones.';
+            $('status').textContent = 'There are no numbered stones, or a number would be lower than 1.';
         }
     });
 
@@ -4494,9 +4513,9 @@ if (typeof module !== 'undefined') {
                 return;
             }
         }
-        if (d.frames && {PageUp: 1, PageDown: 1, Home: 1, End: 1}[k]) {
+        if (d.frames && {PageUp: 1, PageDown: 1, ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1}[k]) {
             goFrame(k === 'Home' ? 0 : k === 'End' ? d.frames.list.length - 1 :
-                d.frames.current + (k === 'PageUp' ? -1 : 1));
+                d.frames.current + (k === 'PageUp' || k === 'ArrowLeft' ? -1 : 1));
             evt.preventDefault();
             return;
         }
