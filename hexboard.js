@@ -608,8 +608,9 @@
 
     // The toolbar floats below the board, so that it does not change
     // the layout of the page. It is a zero-width box positioned at the
-    // bottom left of the board's container; its contents are
-    // positioned horizontally by positionToolbar().
+    // left of the board's container, right below the board (above the
+    // comments, if any); its contents are positioned horizontally by
+    // positionToolbar().
     Board.prototype.makeToolbar = function () {
         var self = this;
         var bar = document.createElement('div');

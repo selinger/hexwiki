@@ -4,7 +4,8 @@
 
 .hexboard-toolbar {
     position: absolute;     /* float over the page, below the board */
-    top: 100%;
+    /* no top: it stays where it is in the flow, below the board (and
+       above the comments, if any) */
     left: 0;
     width: 0;               /* see positionToolbar() in hexboard.js */
     z-index: 10;
