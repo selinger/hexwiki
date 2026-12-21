@@ -127,16 +127,11 @@ button svg.icon.flip {
     border-color: #a07800;
     position: relative;
 }
-/* What auto means, for To move. */
-.seg button.implied {
-    outline: 2px dashed #a07800;
-    outline-offset: -4px;
-}
 /* The shape of the board, with its edges and coordinates. */
 #shape {
     display: grid;
     grid-template-columns: auto auto auto;
-    grid-template-areas: ". top ." "left svg right" ". bottom .";
+    grid-template-areas: "top top top" "left svg right" "bottom bottom bottom";
     align-items: center;
     justify-items: center;
     justify-content: center;
@@ -148,6 +143,9 @@ button svg.icon.flip {
 #shape .edge-left { grid-area: left; }
 #shape .edge-right { grid-area: right; }
 #shape svg { grid-area: svg; }
+#shape > div {
+    white-space: nowrap;
+}
 #shape .edge-left, #shape .edge-right {
     display: flex;
     flex-direction: column;
@@ -191,6 +189,7 @@ button svg.icon.flip {
 #side .line {
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
     gap: 0.25em 0.5em;
     margin: 0.3em 0;
@@ -265,6 +264,20 @@ dialog {
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     padding: 0.8em 1.4em;
 }
+dialog .close {
+    position: absolute;
+    top: 0.5em;
+    right: 0.5em;
+    border: none;
+    background: none;
+    font-size: 1.4em;
+    line-height: 1;
+    color: #666;
+    cursor: pointer;
+}
+dialog .close:hover {
+    color: #000;
+}
 dialog::backdrop {
     background: rgba(0, 0, 0, 0.25);
 }
@@ -281,8 +294,17 @@ dialog h2:first-child {
 #help p {
     margin: 0.3em 0;
 }
+#framebar .group {
+    gap: 0.3em 0.7em;
+    justify-content: center;
+}
+#framebar .part {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+}
 #frame-pos {
-    min-width: 6.5em;
+    min-width: 3.5em;
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
@@ -382,22 +404,24 @@ page.</p>
 <div id="canvas"></div>
 <div id="status"></div>
 
-<div class="bar">
+<div class="bar" id="framebar">
 <span class="group">
+<span class="part">
 <button class="small" id="frame-first" title="First frame (Home)">⏮</button>
 <button class="small" id="frame-prev" title="Previous frame (←)">◀</button>
 <span id="frame-pos"></span>
 <button class="small" id="frame-next" title="Next frame (→)">▶</button>
 <button class="small" id="frame-last" title="Last frame (End)">⏭</button>
-<button id="frame-insert" title="Add a frame after this one, with the same position, to change (f)">New frame</button>
-<button id="frame-delete" title="Delete this frame; see Edits change, under Frames">Delete frame</button>
+<button class="small" id="frame-insert" title="New frame: add a frame after this one, with the same position, to change (f)"><svg class="icon" viewBox="0 0 20 20"><rect x="5.5" y="2.5" width="12" height="10" fill="#fff" stroke="#888"/><rect x="2.5" y="6.5" width="12" height="10" fill="#fff" stroke="#000"/><path d="M8.5 8.5v6M5.5 11.5h6" stroke="#080" stroke-width="2"/></svg></button>
+<button class="small" id="frame-delete" title="Delete this frame; see Edits"><svg class="icon" viewBox="0 0 20 20"><rect x="5.5" y="2.5" width="12" height="10" fill="#fff" stroke="#888"/><rect x="2.5" y="6.5" width="12" height="10" fill="#fff" stroke="#000"/><path d="M6.2 9.2l4.6 4.6M10.8 9.2l-4.6 4.6" stroke="#b00" stroke-width="2"/></svg></button>
 </span>
-<span class="group" title="Whose turn it is here, when readers play on the board">To move
-<span class="seg" id="tomove">
-<button data-tomove="" title="Work out whose turn it is from the position and the moves">auto</button>
-<button data-tomove="red" title="Red is to move"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#e00" stroke="#000"/></svg></button>
-<button data-tomove="blue" title="Blue is to move"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#00e" stroke="#000"/></svg></button>
-</span></span>
+<label class="part" title="Whose turn it is in this frame (or on the board, without frames), when readers play on the board; auto works it out from the position and the moves">To move
+<select id="tomove"><option value="">auto</option><option value="red">red</option><option value="blue">blue</option></select></label>
+<label class="part" data-frames title="The frame that the wiki shows first">Shown first
+<select id="frame-initial"></select></label>
+<label class="part" data-frames title="Whether changes to this frame, and deleting it, also change the frames after it, up to the first one that changes the same cell itself">Edits
+<select id="frame-scope"><option value="later">this &amp; later</option><option value="this">this only</option></select></label>
+</span>
 </div>
 <div class="row" data-frames>
 <textarea id="frame-comment" rows="3" placeholder="Comment for this frame (wiki text)"
@@ -444,13 +468,6 @@ page.</p>
 <div class="line"><label title="A name for the board, for links to its cells and frames from elsewhere on the page"><span class="name">Name</span> <input id="name" size="14"></label></div>
 </section>
 
-<section data-frames>
-<h3>Frames</h3>
-<div class="line"><label title="The frame that the wiki shows first"><span class="name">Shown first</span> <select id="frame-initial"></select></label></div>
-<div class="line"><label title="Whether changes to this frame, and deleting it, also change the frames after it, up to the first one that changes the same cell itself"><span class="name">Edits change</span> <select id="frame-scope">
-<option value="later">this and later frames</option><option value="this">this frame only</option>
-</select></label></div>
-</section>
 <div id="note"></div>
 </div>
 </div>
@@ -468,6 +485,7 @@ page.</p>
 <div id="preview" title=""></div>
 
 <dialog id="import">
+<button class="close" title="Close (Esc)" aria-label="Close">×</button>
 <h2>Import a diagram</h2>
 <p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram, or a whole wiki page
 with several.</p>
@@ -484,8 +502,9 @@ with several.</p>
 </dialog>
 
 <dialog id="help">
+<button class="close" title="Close (Esc)" aria-label="Close">×</button>
 <h2>Using the diagram editor</h2>
-<p>Start a new board, or paste a diagram. Choose a tool, and click or drag on the board; the markup
+<p>Start a new board, or import a diagram. Choose a tool, and click or drag on the board; the markup
 below the board is what goes into the wiki page, and the preview shows the diagram as on the wiki.
 The diagram is kept when the page is reloaded; Create starts afresh.</p>
 
@@ -517,14 +536,14 @@ column there, the menus give its letters or numbers, and clicking an edge shows 
 <p>A diagram with frames is a sequence of positions, each with an optional comment, which readers step
 through. <kbd>←</kbd> and <kbd>→</kbd> (or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>) go to the previous
 and next frame, <kbd>Home</kbd> and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame.
-With "Edits change: this and later frames", changes to a frame, and deleting it, carry over into the
-frames after it, up to the first one that changes the same cell itself; with "this frame only", the
-frames after it stay as they are.</p>
+With "Edits: this &amp; later", changes to a frame, and deleting it, carry over into the frames after
+it, up to the first one that changes the same cell itself; with "this only", the frames after it stay
+as they are. "To move" is whose turn it is in the frame, when readers play on the board; "Shown
+first" is the frame that the wiki shows first.</p>
 
 <h3>Other keys</h3>
 <p><kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo, <kbd>?</kbd> this help. Keys on the preview's board
 (after clicking it) work as on the wiki.</p>
-<p><button id="help-close">Close</button></p>
 </dialog>
 
 <script id="hexdiagram">
@@ -4053,25 +4072,15 @@ if (typeof module !== 'undefined') {
             auto.tomove = null;
             implied = auto.toMove();
         }
-        $('tomove').querySelectorAll('button').forEach(function (b) {
-            var v = toMoveValue(b);
-            b.setAttribute('aria-pressed', String(v === value));
-            b.classList.toggle('implied', value === null && v !== null && v === implied);
-        });
-        $('tomove').firstElementChild.title = 'Work out whose turn it is from the position and the moves' +
-            (implied === null ? '' : ': now ' + colorName(implied));
-    }
-
-    function toMoveValue(b) {
-        var c = b.getAttribute('data-tomove');
-        return c === 'red' ? H.RED : c === 'blue' ? H.BLUE : null;
+        $('tomove').value = value === null ? '' : colorName(value);
+        $('tomove').options[0].textContent = implied === null ? 'auto' : 'auto (' + colorName(implied) + ')';
     }
 
     // Show the frames in the controls.
     function showFrames() {
         var fr = d.frames, n = fr ? fr.list.length : 0, k = fr ? fr.current : 0, f, sel, opts, i;
         showToMove();
-        $('frame-pos').textContent = fr ? 'frame ' + (k + 1) + ' of ' + n : 'no frames';
+        $('frame-pos').textContent = fr ? (k + 1) + ' / ' + n : 'no frames';
         $('frame-first').disabled = $('frame-prev').disabled = !fr || k === 0;
         $('frame-next').disabled = $('frame-last').disabled = !fr || k === n - 1;
         $('frame-delete').disabled = !fr;
@@ -4086,7 +4095,7 @@ if (typeof module !== 'undefined') {
         if (document.activeElement !== sel) {
             opts = '<option value="first">first</option><option value="last">last</option>';
             for (i = 0; i < n; i++) {
-                opts += '<option value="' + i + '">frame ' + (i + 1) + '</option>';
+                opts += '<option value="' + i + '">' + (i + 1) + '</option>';
             }
             sel.innerHTML = opts;
             sel.value = String(fr.initial);
@@ -4876,26 +4885,24 @@ if (typeof module !== 'undefined') {
         });
     });
     // In the current frame, or on the board without frames.
-    $('tomove').querySelectorAll('button').forEach(function (b) {
-        b.addEventListener('click', function () {
-            var v = toMoveValue(b);
-            change(function (d) {
-                var f;
-                if (!d.frames) {
-                    d.tomove = v;
-                    return;
-                }
-                f = d.frames.list[d.frames.current];
-                f.explicit = v !== null;
-                f.tomove = v;
-                // The first frame's setting replaces the board's, which
-                // only gives the player to move at the start.
-                if (d.frames.current === 0) {
-                    d.tomove = null;
-                }
-                // The others follow, unless given.
-                H.resetFrames(d);
-            });
+    $('tomove').addEventListener('change', function () {
+        var c = $('tomove').value, v = c === 'red' ? H.RED : c === 'blue' ? H.BLUE : null;
+        change(function (d) {
+            var f;
+            if (!d.frames) {
+                d.tomove = v;
+                return;
+            }
+            f = d.frames.list[d.frames.current];
+            f.explicit = v !== null;
+            f.tomove = v;
+            // The first frame's setting replaces the board's, which
+            // only gives the player to move at the start.
+            if (d.frames.current === 0) {
+                d.tomove = null;
+            }
+            // The others follow, unless given.
+            H.resetFrames(d);
         });
     });
     $('play').addEventListener('change', function () {
@@ -5022,7 +5029,7 @@ if (typeof module !== 'undefined') {
             return;
         }
         if (evt.key === '?' && target !== 'TEXTAREA' && target !== 'INPUT') {
-            $('help').showModal();
+            showHelp();
             evt.preventDefault();
             return;
         }
@@ -5186,11 +5193,33 @@ if (typeof module !== 'undefined') {
     });
     window.addEventListener('resize', drawCanvas);
 
-    $('help-button').addEventListener('click', function () {
+    function showHelp() {
         $('help').showModal();
-    });
-    $('help-close').addEventListener('click', function () {
-        $('help').close();
+        $('help').scrollTop = 0;
+    }
+    $('help-button').addEventListener('click', showHelp);
+
+    // The dialogs close with their X, and with a click beside them.
+    document.querySelectorAll('dialog').forEach(function (dialog) {
+        var outside = false;
+        function beside(evt) {
+            var r = dialog.getBoundingClientRect();
+            return evt.clientX < r.left || evt.clientX > r.right || evt.clientY < r.top || evt.clientY > r.bottom;
+        }
+        dialog.querySelector('.close').addEventListener('click', function () {
+            dialog.close();
+        });
+        // Both the press and the release, so that selecting text in it
+        // and letting go beside it doesn't close it.
+        dialog.addEventListener('pointerdown', function (evt) {
+            outside = evt.target === dialog && beside(evt);
+        });
+        dialog.addEventListener('click', function (evt) {
+            if (outside && evt.target === dialog && beside(evt)) {
+                dialog.close();
+            }
+            outside = false;
+        });
     });
 
     // ------------------------------------------------------------------
