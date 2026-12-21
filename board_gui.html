@@ -72,6 +72,97 @@ button.small {
     padding: 0 0.4em;
     min-width: 1.8em;
 }
+button .icon {
+    width: 1.3em;
+    height: 1.3em;
+    vertical-align: -0.3em;
+}
+button .icon.wide {
+    width: 1.8em;
+}
+button .icon + .text {
+    margin-left: 0.25em;
+}
+button svg.icon.flip {
+    transform: scaleX(-1);
+}
+#undo .icon, #redo .icon {
+    display: inline-block;
+    width: auto;
+    font-size: 1.2em;
+    line-height: 1;
+    vertical-align: -0.1em;
+}
+/* Narrow: the tools and Undo and Redo show only their icons. */
+#left {
+    container-type: inline-size;
+}
+@container (max-width: 57em) {
+    #toolbar .text {
+        display: none;
+    }
+    #toolbar .icon + .text {
+        margin-left: 0;
+    }
+}
+/* Buttons in a row, of which one is chosen. */
+.seg {
+    display: inline-flex;
+}
+.seg button {
+    margin: 0;
+    border-radius: 0;
+}
+.seg button + button {
+    margin-left: -1px;
+}
+.seg button:first-child {
+    border-radius: 4px 0 0 4px;
+}
+.seg button:last-child {
+    border-radius: 0 4px 4px 0;
+}
+.seg button[aria-pressed="true"] {
+    background: #ffc21a;
+    border-color: #a07800;
+    position: relative;
+}
+/* What auto means, for To move. */
+.seg button.implied {
+    outline: 2px dashed #a07800;
+    outline-offset: -4px;
+}
+/* The shape of the board, with its edges and coordinates. */
+#shape {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    grid-template-areas: ". top ." "left svg right" ". bottom .";
+    align-items: center;
+    justify-items: center;
+    justify-content: center;
+    gap: 0.2em 0.3em;
+    margin: 0.3em 0 0.5em 0;
+}
+#shape .edge-top { grid-area: top; }
+#shape .edge-bottom { grid-area: bottom; }
+#shape .edge-left { grid-area: left; }
+#shape .edge-right { grid-area: right; }
+#shape svg { grid-area: svg; }
+#shape .edge-left, #shape .edge-right {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2em;
+}
+#shape .edge {
+    cursor: pointer;
+}
+#shape .edge:focus {
+    outline: none;
+}
+#shape .edge:focus .hit, #shape .edge:hover .hit {
+    stroke: rgba(255, 194, 26, 0.5);
+}
 /* The board on the left, the settings on the right. */
 #main {
     display: grid;
@@ -167,18 +258,21 @@ button.small {
 #dial .choice:hover circle {
     fill: #ffc21a;
 }
-#help {
+dialog {
     max-width: 46em;
     border: 1px solid #999;
     border-radius: 8px;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     padding: 0.8em 1.4em;
 }
-#help::backdrop {
+dialog::backdrop {
     background: rgba(0, 0, 0, 0.25);
 }
-#help h2:first-child {
+dialog h2:first-child {
     margin-top: 0;
+}
+#import {
+    width: 46em;
 }
 #help h3 {
     font-weight: bold;
@@ -214,36 +308,42 @@ kbd {
 <button id="help-button" title="How to use the editor, and its keys (?)">Help</button>
 </header>
 
-<p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram to edit it, or
-start a new board; then copy the markup below the board into a wiki page.</p>
+<p>Start a new board, or import a diagram to edit; then copy the markup below the board into a wiki
+page.</p>
 
-<div class="row">
-<textarea id="input" rows="3" spellcheck="false" placeholder="Paste a diagram here"
-  title="A diagram to edit: the markup of a <hexboard> or <hex> tag, or a whole wiki page with several"></textarea>
-</div>
 <div class="bar">
-<select id="choose" hidden title="The diagram to edit, of those in the pasted text"></select>
-<span class="group"><button id="new" title="Start a new, empty board of the given size">New board</button>
-<label title="Rows x columns, e.g. 11x11, or 9 for 9x9">size <input id="size" value="9x9" size="5"></label></span>
+<span class="group"><label title="Rows x columns, e.g. 11x11, or 9 for 9x9">New board, size <input id="size" value="9x9" size="5"></label>
+<button id="new" title="Start a new, empty board of the given size (Enter in the size box)">Create</button></span>
+<button id="import-button" title="Edit a diagram from the wiki: paste its markup, or a whole wiki page">Import…</button>
 <span id="warnings"></span>
 </div>
 
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+<symbol id="i-hex" viewBox="0 0 20 20"><path d="M10 1.5 17.4 5.75v8.5L10 18.5 2.6 14.25v-8.5z"/></symbol>
+<defs><pattern id="i-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="3" height="3" fill="#fff"/><rect width="1.3" height="3" fill="#888"/></pattern></defs>
+<symbol id="i-turn" viewBox="0 0 20 20"><path d="M15.5 6.2A7 7 0 1 0 17 11" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<path d="M17.8 2.6 17 8.2 11.6 6.6z" fill="currentColor"/></symbol>
+<symbol id="i-half" viewBox="0 0 20 20"><path d="M3 11A7 7 0 0 1 17 11" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<path d="M13.6 10.4 17 15 20.2 10.2z" fill="currentColor"/></symbol>
+</svg>
+
 <div id="main">
 <div id="left">
-<div class="bar">
+<div class="bar" id="toolbar">
 <span class="group" id="tools">
-<button class="tool" data-tool="red" title="Red stones: click to place or remove, drag to paint; Shift for blue (r)">Red</button>
-<button class="tool" data-tool="blue" title="Blue stones: click to place or remove, drag to paint; Shift for red (b)">Blue</button>
-<button class="tool" data-tool="move" title="Moves: stones in alternating colors, numbered or not, optionally each in a new frame (m)">Moves</button>
-<button class="tool" data-tool="label" title="Labels: click or drag over cells, then type the label (l)">Label</button>
-<button class="tool" data-tool="shade" title="Shading: click or drag to shade cells, or to remove the shading (s)">Shade</button>
-<button class="tool" data-tool="visible" title="Show or hide cells, to give the board its shape (v)">Show/hide</button>
-<button class="tool" data-tool="erase" title="Erase stones, labels, and shading (e)">Erase</button>
-<button class="tool" data-tool="select" title="Select cells, to move, copy, turn, or mirror them (x)">Select</button>
+<button class="tool" data-tool="red" title="Red stones: click to place or remove, drag to paint; Shift for blue (r)"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="#e00" stroke="#000"/></svg><span class="text">Red</span></button>
+<button class="tool" data-tool="blue" title="Blue stones: click to place or remove, drag to paint; Shift for red (b)"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="#00e" stroke="#000"/></svg><span class="text">Blue</span></button>
+<button class="tool" data-tool="move" title="Moves: stones in alternating colors, numbered or not, optionally each in a new frame (m)"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="#e00" stroke="#000"/><text x="10" y="14.2" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff" font-family="sans-serif">1</text></svg><span class="text">Moves</span></button>
+<button class="tool" data-tool="label" title="Labels: click or drag over cells, then type the label (l)"><svg class="icon" viewBox="0 0 20 20"><use href="#i-hex" fill="#fff" stroke="#000"/><text x="10" y="14.5" text-anchor="middle" font-size="12" font-weight="bold" font-family="sans-serif">A</text></svg><span class="text">Label</span></button>
+<button class="tool" data-tool="shade" title="Shading: click or drag to shade cells, or to remove the shading (s)"><svg class="icon" viewBox="0 0 20 20"><use href="#i-hex" fill="#c8c8c8" stroke="#000"/></svg><span class="text">Shade</span></button>
+<button class="tool" data-tool="visible" title="Show or hide cells, to give the board its shape (v)"><svg class="icon" viewBox="0 0 20 20"><use href="#i-hex" fill="url(#i-hatch)" stroke="#000"/></svg><span class="text">Show/hide</span></button>
+<button class="tool" data-tool="erase" title="Erase stones, labels, and shading (e)"><svg class="icon" viewBox="0 0 20 20"><use href="#i-hex" fill="#fff" stroke="#000"/><path d="M6 6l8 8M14 6l-8 8" stroke="#b00" stroke-width="2"/></svg><span class="text">Erase</span></button>
+<button class="tool" data-tool="select" title="Select cells, to move, copy, turn, or mirror them (x)"><svg class="icon" viewBox="0 0 20 20"><use href="#i-hex" fill="none" stroke="#000" stroke-dasharray="2.5 1.8"/></svg><span class="text">Select</span></button>
 </span>
 <span class="group">
-<button id="undo" title="Undo (Ctrl+Z)">Undo</button>
-<button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+<button id="undo" title="Undo (Ctrl+Z)"><span class="icon">↶</span></button>
+<button id="redo" title="Redo (Ctrl+Y)"><span class="icon">↷</span></button>
 </span>
 </div>
 
@@ -292,6 +392,12 @@ start a new board; then copy the markup below the board into a wiki page.</p>
 <button id="frame-insert" title="Add a frame after this one, with the same position, to change (f)">New frame</button>
 <button id="frame-delete" title="Delete this frame; see Edits change, under Frames">Delete frame</button>
 </span>
+<span class="group" title="Whose turn it is here, when readers play on the board">To move
+<span class="seg" id="tomove">
+<button data-tomove="" title="Work out whose turn it is from the position and the moves">auto</button>
+<button data-tomove="red" title="Red is to move"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#e00" stroke="#000"/></svg></button>
+<button data-tomove="blue" title="Blue is to move"><svg class="icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#00e" stroke="#000"/></svg></button>
+</span></span>
 </div>
 <div class="row" data-frames>
 <textarea id="frame-comment" rows="3" placeholder="Comment for this frame (wiki text)"
@@ -302,52 +408,38 @@ start a new board; then copy the markup below the board into a wiki page.</p>
 <div id="side">
 <section title="With cells selected, the turns, Mirror, Swap colors, and Clear apply to them">
 <h3>Board</h3>
-<div class="line"><span class="name">Rows</span>
-top <button class="small" data-resize="top 1" title="Add a row at the top">+</button><button class="small" data-resize="top -1" title="Remove the top row">−</button>
-bottom <button class="small" data-resize="bottom 1" title="Add a row at the bottom">+</button><button class="small" data-resize="bottom -1" title="Remove the bottom row">−</button>
-</div>
-<div class="line"><span class="name">Columns</span>
-left <button class="small" data-resize="left 1" title="Add a column on the left">+</button><button class="small" data-resize="left -1" title="Remove the left column">−</button>
-right <button class="small" data-resize="right 1" title="Add a column on the right">+</button><button class="small" data-resize="right -1" title="Remove the right column">−</button>
-</div>
-<div class="line">
-<button id="left60" title="Turn the shape by 60 degrees counterclockwise; edges and coordinates need to be adjusted">⟲ 60°</button>
-<button id="right60" title="Turn the shape by 60 degrees clockwise; edges and coordinates need to be adjusted">⟳ 60°</button>
-<button id="rotate" title="Turn the board by 180 degrees">180°</button>
-<button id="reflect" title="Reflect in the long diagonal and swap colors: the same position, seen from the other player">Mirror</button>
+<div id="shape">
+<div class="edge-top"><select data-coords="top" title="Column letters along the top: none, only for the visible cells, or for all columns"></select>
+<button class="small" data-resize="top 1" title="Add a row at the top">+</button><button class="small" data-resize="top -1" title="Remove the top row">−</button></div>
+<div class="edge-left"><select data-coords="left" title="Row numbers on the left: none, only for the visible cells, or for all rows"></select>
+<span><button class="small" data-resize="left 1" title="Add a column on the left">+</button><button class="small" data-resize="left -1" title="Remove the left column">−</button></span></div>
+<svg id="shape-svg" viewBox="0 0 120 64" width="120" height="64"></svg>
+<div class="edge-right"><select data-coords="right" title="Row numbers on the right: none, only for the visible cells, or for all rows"></select>
+<span><button class="small" data-resize="right 1" title="Add a column on the right">+</button><button class="small" data-resize="right -1" title="Remove the right column">−</button></span></div>
+<div class="edge-bottom"><select data-coords="bottom" title="Column letters along the bottom: none, only for the visible cells, or for all columns"></select>
+<button class="small" data-resize="bottom 1" title="Add a row at the bottom">+</button><button class="small" data-resize="bottom -1" title="Remove the bottom row">−</button></div>
 </div>
 <div class="line">
-<button id="swap" title="Swap the colors of stones and shading">Swap colors</button>
+<button id="left60" title="Turn the shape by 60 degrees counterclockwise; edges and coordinates need to be adjusted"><svg class="icon flip" viewBox="0 0 20 20"><use href="#i-turn"/></svg><span class="text">60°</span></button>
+<button id="right60" title="Turn the shape by 60 degrees clockwise; edges and coordinates need to be adjusted"><svg class="icon" viewBox="0 0 20 20"><use href="#i-turn"/></svg><span class="text">60°</span></button>
+<button id="rotate" title="Turn the board by 180 degrees"><svg class="icon" viewBox="0 0 20 20"><use href="#i-half"/></svg><span class="text">180°</span></button>
+<button id="reflect" title="Reflect in the long diagonal and swap colors: the same position, seen from the other player"><svg class="icon" viewBox="0 0 20 20"><path d="M1 4H12L19 16z" fill="#ffc4c0"/><path d="M1 4 8 16H19z" fill="#c0d8ff"/><path d="M1 4H12L19 16H8z" fill="none" stroke="#000"/><path d="M1 4 19 16" stroke="#000" stroke-dasharray="2 1.5"/></svg><span class="text">Mirror</span></button>
+</div>
+<div class="line">
+<button id="swap" title="Swap the colors of stones and shading"><svg class="icon" viewBox="0 0 20 20"><circle cx="5.5" cy="10" r="4.5" fill="#e00" stroke="#000"/><circle cx="14.5" cy="10" r="4.5" fill="#00e" stroke="#000"/><path d="M5.5 3.5Q10 0 14.5 3.5M5.5 16.5Q10 20 14.5 16.5" fill="none" stroke="#000"/></svg><span class="text">Swap colors</span></button>
 <button id="clear" title="Remove all stones, labels, and shading (of the selected cells, if any)">Clear</button>
 </div>
 </section>
 
 <section>
-<h3>Edges and coordinates</h3>
-<div class="line"><span class="name">Edges</span>
-<label title="Show the top edge"><input type="checkbox" data-edge="top"> top</label>
-<label title="Show the bottom edge"><input type="checkbox" data-edge="bottom"> bottom</label>
-<label title="Show the left edge"><input type="checkbox" data-edge="left"> left</label>
-<label title="Show the right edge"><input type="checkbox" data-edge="right"> right</label>
-</div>
-<div class="line"><span class="name">Letters</span>
-<label title="Column letters along the top: none, only for the visible cells (partial), or for all columns (full)">top <select data-coords="top"></select></label>
-<label title="Column letters along the bottom">bottom <select data-coords="bottom"></select></label>
-</div>
-<div class="line"><span class="name">Numbers</span>
-<label title="Row numbers on the left: none, only for the visible cells (partial), or for all rows (full)">left <select data-coords="left"></select></label>
-<label title="Row numbers on the right">right <select data-coords="right"></select></label>
-</div>
-</section>
-
-<section>
 <h3>On the page</h3>
-<div class="line"><label title="Where the diagram goes: on its own line (none), at the left or right with text flowing around it, or within a line of text (inline)"><span class="name">Float</span> <select id="float">
-<option value="">none</option><option>left</option><option>right</option><option>inline</option>
-</select></label></div>
-<div class="line"><label title="Whose turn it is when readers play on the board; auto works it out from the position"><span class="name">To move</span> <select id="tomove">
-<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
-</select></label></div>
+<div class="line"><span class="name">Float</span>
+<span class="seg" id="float" title="Where the diagram goes on the page">
+<button data-float="" title="On its own line"><svg class="icon wide" viewBox="0 0 28 20"><path d="M2 2.5h24M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="9" y="5" width="10" height="10" fill="#333"/></svg></button>
+<button data-float="left" title="At the left, with the text flowing around it on the right"><svg class="icon wide" viewBox="0 0 28 20"><path d="M15 2.5h11M15 7.5h11M15 12.5h11M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="2" y="1.5" width="10" height="12" fill="#333"/></svg></button>
+<button data-float="right" title="At the right, with the text flowing around it on the left"><svg class="icon wide" viewBox="0 0 28 20"><path d="M2 2.5h11M2 7.5h11M2 12.5h11M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="16" y="1.5" width="10" height="12" fill="#333"/></svg></button>
+<button data-float="inline" title="Within a line of text"><svg class="icon wide" viewBox="0 0 28 20"><path d="M2 2.5h24M2 12.5h8M18 12.5h8M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="11" y="7" width="6" height="6" fill="#333"/></svg></button>
+</span></div>
 <div class="line"><label title="Whether readers can play on the board"><input type="checkbox" id="play"> playable</label></div>
 <div class="line"><label title="A name for the board, for links to its cells and frames from elsewhere on the page"><span class="name">Name</span> <input id="name" size="14"></label></div>
 </section>
@@ -355,9 +447,6 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <section data-frames>
 <h3>Frames</h3>
 <div class="line"><label title="The frame that the wiki shows first"><span class="name">Shown first</span> <select id="frame-initial"></select></label></div>
-<div class="line"><label title="The player to move in this frame, when readers play on the board"><span class="name">To move here</span> <select id="frame-tomove">
-<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
-</select></label></div>
 <div class="line"><label title="Whether changes to this frame, and deleting it, also change the frames after it, up to the first one that changes the same cell itself"><span class="name">Edits change</span> <select id="frame-scope">
 <option value="later">this and later frames</option><option value="this">this frame only</option>
 </select></label></div>
@@ -378,11 +467,27 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <h2>On the wiki</h2>
 <div id="preview" title=""></div>
 
+<dialog id="import">
+<h2>Import a diagram</h2>
+<p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram, or a whole wiki page
+with several.</p>
+<textarea id="input" rows="12" spellcheck="false"
+  title="A diagram to edit: the markup of a <hexboard> or <hex> tag, or a whole wiki page with several"></textarea>
+<div class="bar">
+<select id="choose" hidden title="The diagram to edit, of those in the pasted text"></select>
+<span id="import-status" class="hint"></span>
+</div>
+<div class="bar">
+<button id="import-ok" title="Edit this diagram, in place of the one in the editor (Ctrl+Enter)">Import</button>
+<button id="import-cancel" title="Keep the diagram in the editor (Esc)">Cancel</button>
+</div>
+</dialog>
+
 <dialog id="help">
 <h2>Using the diagram editor</h2>
-<p>Paste a diagram, or start a new board. Choose a tool, and click or drag on the board; the markup
+<p>Start a new board, or paste a diagram. Choose a tool, and click or drag on the board; the markup
 below the board is what goes into the wiki page, and the preview shows the diagram as on the wiki.
-The diagram is kept when the page is reloaded; New board starts afresh.</p>
+The diagram is kept when the page is reloaded; Create starts afresh.</p>
 
 <h3>Tools</h3>
 <p><kbd>r</kbd> Red, <kbd>b</kbd> Blue: click to place or remove a stone, or drag to paint;
@@ -401,8 +506,12 @@ move on to the next cell, and <kbd>Esc</kbd> ends.</p>
 <kbd>Ctrl</kbd> or <kbd>Alt</kbd> to move a copy, or press <kbd>d</kbd> (Duplicate) for a copy to move.
 The turns, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
 <kbd>Ctrl+X</kbd>, and <kbd>Ctrl+V</kbd> copy, cut, and paste, also into another diagram;
-<kbd>Delete</kbd> clears the selected cells. The selection floats above the board until you click
-elsewhere or press <kbd>Enter</kbd> or <kbd>Esc</kbd>.</p>
+<kbd>Delete</kbd> clears the selected cells. To end the selection, click beside the board, or press
+<kbd>Esc</kbd> or <kbd>Enter</kbd>.</p>
+
+<h3>Board</h3>
+<p>The shape under Board stands for the board: the + and − beside each edge add or remove a row or
+column there, the menus give its letters or numbers, and clicking an edge shows or hides it.</p>
 
 <h3>Frames</h3>
 <p>A diagram with frames is a sequence of positions, each with an optional comment, which readers step
@@ -3880,19 +3989,13 @@ if (typeof module !== 'undefined') {
 
     // Show the settings of the diagram in the controls.
     function showSettings() {
-        var auto;
-        document.querySelectorAll('[data-edge]').forEach(function (box) {
-            box.checked = !!d.edges[box.getAttribute('data-edge')];
-        });
+        drawShape();
         document.querySelectorAll('[data-coords]').forEach(function (sel) {
             sel.value = String(d.coords[sel.getAttribute('data-coords')] || H.NONE);
         });
-        $('float').value = d.float || '';
-        $('tomove').value = d.tomove === H.RED ? 'red' : d.tomove === H.BLUE ? 'blue' : '';
-        // Show what "auto" means for this diagram.
-        auto = H.clone(d);
-        auto.tomove = null;
-        $('tomove').options[0].textContent = 'auto (' + (auto.toMove() === H.RED ? 'red' : 'blue') + ')';
+        $('float').querySelectorAll('button').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b.getAttribute('data-float') === (d.float || '')));
+        });
         $('play').checked = d.play;
         if (document.activeElement !== $('name')) {
             $('name').value = d.name === null ? '' : d.name;
@@ -3907,9 +4010,67 @@ if (typeof module !== 'undefined') {
         return c === H.RED ? 'red' : 'blue';
     }
 
+    // The board's shape in the Board section, with its edges, which can
+    // be clicked to show or hide them.
+    function drawShape() {
+        var svg = $('shape-svg'), width = 120, height = 64, rows = d.rows, cols = d.cols;
+        var u = Math.min((width - 14) / (cols + rows / 2), (height - 14) / (rows * 0.866));
+        var x0 = (width - u * (cols + rows / 2)) / 2, y0 = (height - u * rows * 0.866) / 2;
+        var tl = [x0, y0], tr = [x0 + u * cols, y0], br = [x0 + u * (cols + rows / 2), y0 + u * rows * 0.866];
+        var bl = [x0 + u * rows / 2, br[1]];
+        var edges = [['top', tl, tr, '#e00', 'top edge (red)'], ['bottom', bl, br, '#e00', 'bottom edge (red)'],
+            ['left', tl, bl, '#00e', 'left edge (blue)'], ['right', tr, br, '#00e', 'right edge (blue)']];
+        function pt(p) {
+            return p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+        }
+        var html = '<path d="M' + [tl, tr, br, bl].map(pt).join('L') + 'z" fill="#f4f4f4"/>' +
+            '<text x="' + (width / 2) + '" y="' + (height / 2 + 4) + '" text-anchor="middle" font-size="11" fill="#666">' +
+            rows + ' × ' + cols + '</text>';
+        edges.forEach(function (e) {
+            var on = !!d.edges[e[0]], line = 'M' + pt(e[1]) + 'L' + pt(e[2]);
+            html += '<g class="edge" data-edge="' + e[0] + '" tabindex="0" role="checkbox" aria-checked="' + on +
+                '" aria-label="' + e[4] + '"><title>' + (on ? 'Hide' : 'Show') + ' the ' + e[4] + '</title>' +
+                '<path class="hit" d="' + line + '" stroke="transparent" stroke-width="12" stroke-linecap="round"/>' +
+                '<path d="' + line + '" stroke="' + (on ? e[3] : '#aaa') + '" stroke-width="' + (on ? 4 : 1.5) +
+                '" stroke-linecap="round"' + (on ? '' : ' stroke-dasharray="3 2"') + '/></g>';
+        });
+        svg.innerHTML = html;
+    }
+
+    // Whose turn it is: in the current frame, or on the board without
+    // frames. With auto, the color that it gives is marked.
+    function showToMove() {
+        var fr = d.frames, f, value, implied = null, auto;
+        if (fr) {
+            f = fr.list[fr.current];
+            value = f.explicit ? f.tomove : null;
+            if (settled && settled[fr.current]) {
+                implied = settled[fr.current].tomove;
+            }
+        } else {
+            value = d.tomove;
+            auto = H.clone(d);
+            auto.tomove = null;
+            implied = auto.toMove();
+        }
+        $('tomove').querySelectorAll('button').forEach(function (b) {
+            var v = toMoveValue(b);
+            b.setAttribute('aria-pressed', String(v === value));
+            b.classList.toggle('implied', value === null && v !== null && v === implied);
+        });
+        $('tomove').firstElementChild.title = 'Work out whose turn it is from the position and the moves' +
+            (implied === null ? '' : ': now ' + colorName(implied));
+    }
+
+    function toMoveValue(b) {
+        var c = b.getAttribute('data-tomove');
+        return c === 'red' ? H.RED : c === 'blue' ? H.BLUE : null;
+    }
+
     // Show the frames in the controls.
     function showFrames() {
         var fr = d.frames, n = fr ? fr.list.length : 0, k = fr ? fr.current : 0, f, sel, opts, i;
+        showToMove();
         $('frame-pos').textContent = fr ? 'frame ' + (k + 1) + ' of ' + n : 'no frames';
         $('frame-first').disabled = $('frame-prev').disabled = !fr || k === 0;
         $('frame-next').disabled = $('frame-last').disabled = !fr || k === n - 1;
@@ -3930,9 +4091,6 @@ if (typeof module !== 'undefined') {
             sel.innerHTML = opts;
             sel.value = String(fr.initial);
         }
-        $('frame-tomove').value = f.explicit ? colorName(f.tomove) : '';
-        $('frame-tomove').options[0].textContent = !f.explicit && settled && settled[k] ?
-            'auto (' + colorName(settled[k].tomove) + ')' : 'auto';
         if (document.activeElement !== $('frame-comment')) {
             $('frame-comment').value = f.comment === null ? '' : f.comment;
         }
@@ -4350,7 +4508,18 @@ if (typeof module !== 'undefined') {
 
     canvas.addEventListener('pointerdown', function (evt) {
         var cell = cellAt(evt), k, before;
-        if (!cell || evt.button !== 0) {
+        if (evt.button !== 0) {
+            return;
+        }
+        // Clicking beside the board ends the selection, or the cells to
+        // label.
+        if (!cell) {
+            if (tool === 'select' && (selection.size || floating)) {
+                deselect();
+            } else if (tool === 'label' && targets.size) {
+                chooseTargets(new Map());
+                drawCanvas();
+            }
             return;
         }
         evt.preventDefault();
@@ -4663,8 +4832,10 @@ if (typeof module !== 'undefined') {
 
     // Settings.
     document.querySelectorAll('[data-coords]').forEach(function (sel) {
-        sel.innerHTML = '<option value="' + H.NONE + '">none</option><option value="' + H.PARTIAL +
-            '">partial</option><option value="' + H.FULL + '">full</option>';
+        var side = sel.getAttribute('data-coords');
+        var what = side === 'top' || side === 'bottom' ? 'letters' : 'numbers';
+        sel.innerHTML = '<option value="' + H.NONE + '">no ' + what + '</option><option value="' + H.PARTIAL +
+            '">' + what + '</option><option value="' + H.FULL + '">all ' + what + '</option>';
         sel.addEventListener('change', function () {
             change(function (d) {
                 var v = parseInt(sel.value, 10);
@@ -4676,22 +4847,55 @@ if (typeof module !== 'undefined') {
             });
         });
     });
-    document.querySelectorAll('[data-edge]').forEach(function (box) {
-        box.addEventListener('change', function () {
+    function toggleEdge(evt) {
+        var g = evt.target.closest('.edge');
+        if (g) {
             change(function (d) {
-                d.edges[box.getAttribute('data-edge')] = box.checked;
+                var side = g.getAttribute('data-edge');
+                d.edges[side] = !d.edges[side];
+            });
+            // The shape was drawn anew: keep the focus on the edge.
+            if (evt.type === 'keydown') {
+                $('shape-svg').querySelector('[data-edge="' + g.getAttribute('data-edge') + '"]').focus();
+            }
+        }
+    }
+    $('shape-svg').addEventListener('click', toggleEdge);
+    $('shape-svg').addEventListener('keydown', function (evt) {
+        if (evt.key === 'Enter' || evt.key === ' ') {
+            evt.preventDefault();
+            evt.stopPropagation();
+            toggleEdge(evt);
+        }
+    });
+    $('float').querySelectorAll('button').forEach(function (b) {
+        b.addEventListener('click', function () {
+            change(function (d) {
+                d.float = b.getAttribute('data-float');
             });
         });
     });
-    $('float').addEventListener('change', function () {
-        change(function (d) {
-            d.float = $('float').value;
-        });
-    });
-    $('tomove').addEventListener('change', function () {
-        change(function (d) {
-            var v = $('tomove').value;
-            d.tomove = v === 'red' ? H.RED : v === 'blue' ? H.BLUE : null;
+    // In the current frame, or on the board without frames.
+    $('tomove').querySelectorAll('button').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var v = toMoveValue(b);
+            change(function (d) {
+                var f;
+                if (!d.frames) {
+                    d.tomove = v;
+                    return;
+                }
+                f = d.frames.list[d.frames.current];
+                f.explicit = v !== null;
+                f.tomove = v;
+                // The first frame's setting replaces the board's, which
+                // only gives the player to move at the start.
+                if (d.frames.current === 0) {
+                    d.tomove = null;
+                }
+                // The others follow, unless given.
+                H.resetFrames(d);
+            });
         });
     });
     $('play').addEventListener('change', function () {
@@ -4754,16 +4958,6 @@ if (typeof module !== 'undefined') {
             d.frames.initial = v === 'first' || v === 'last' ? v : parseInt(v, 10);
         });
     });
-    $('frame-tomove').addEventListener('change', function () {
-        var v = $('frame-tomove').value;
-        change(function (d) {
-            var f = d.frames.list[d.frames.current];
-            f.explicit = v !== '';
-            f.tomove = v === 'red' ? H.RED : v === 'blue' ? H.BLUE : null;
-            // The others follow, unless given.
-            H.resetFrames(d);
-        });
-    });
     // Typing a comment is one step to undo.
     $('frame-comment').addEventListener('input', function () {
         var v = $('frame-comment').value;
@@ -4823,8 +5017,8 @@ if (typeof module !== 'undefined') {
         var arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
         var k = evt.key.length === 1 ? evt.key.toLowerCase() : evt.key;
         // Keys on the preview's board belong to it (hexboard.js), and
-        // those in the help to the help.
-        if (preview.contains(document.activeElement) || $('help').open) {
+        // those in the dialogs to the dialogs.
+        if (preview.contains(document.activeElement) || $('help').open || $('import').open) {
             return;
         }
         if (evt.key === '?' && target !== 'TEXTAREA' && target !== 'INPUT') {
@@ -4922,6 +5116,7 @@ if (typeof module !== 'undefined') {
         load(r.diagram, r.warnings);
     }
 
+    // Import: find the diagrams in the pasted text, to choose from.
     function readInput() {
         var choose = $('choose');
         tags = H.findTags(input.value);
@@ -4933,20 +5128,31 @@ if (typeof module !== 'undefined') {
             opt.textContent = 'Diagram ' + (i + 1) + ': ' + tag.text.replace(/\s+/g, ' ').slice(0, 60);
             choose.appendChild(opt);
         });
-        if (tags.length) {
-            loadTag(0);
-        } else if (input.value.trim() !== '') {
-            $('warnings').textContent = 'No <hexboard> or <hex> diagram found.';
-        }
+        $('import-status').textContent = tags.length > 1 ? tags.length + ' diagrams; choose one' :
+            tags.length || input.value.trim() === '' ? '' : 'No <hexboard> or <hex> diagram found.';
+        $('import-ok').disabled = !tags.length;
     }
 
-    var inputTimer = null;
-    input.addEventListener('input', function () {
-        clearTimeout(inputTimer);
-        inputTimer = setTimeout(readInput, 300);
+    input.addEventListener('input', readInput);
+    input.addEventListener('keydown', function (evt) {
+        if (evt.key === 'Enter' && (evt.ctrlKey || evt.metaKey)) {
+            evt.preventDefault();
+            $('import-ok').click();
+        }
     });
-    $('choose').addEventListener('change', function () {
-        loadTag(parseInt(this.value, 10));
+    $('import-button').addEventListener('click', function () {
+        readInput();
+        $('import').showModal();
+        input.select();
+    });
+    $('import-ok').addEventListener('click', function () {
+        if (tags.length) {
+            $('import').close();
+            loadTag($('choose').hidden ? 0 : parseInt($('choose').value, 10));
+        }
+    });
+    $('import-cancel').addEventListener('click', function () {
+        $('import').close();
     });
 
     function newBoard() {
@@ -4955,6 +5161,10 @@ if (typeof module !== 'undefined') {
         rows = Math.max(1, Math.min(H.MAX_ROWS, rows));
         cols = Math.max(1, Math.min(H.MAX_COLS, cols));
         load(new H.Diagram(rows, cols), []);
+        // So that the keys, such as Ctrl+Z, work on the board.
+        if (document.activeElement) {
+            document.activeElement.blur();
+        }
     }
 
     $('new').addEventListener('click', newBoard);
