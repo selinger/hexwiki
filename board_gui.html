@@ -7,15 +7,27 @@
 body {
     font: 14px/1.45 sans-serif;
     margin: 1em 2em;
-    max-width: 75em;
+    max-width: 85em;
+}
+header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1em;
 }
 h1 {
     font-size: 1.5em;
-    margin: 0 0 0.5em 0;
+    margin: 0 0 0.3em 0;
 }
 h2 {
     font-size: 1.1em;
     margin: 1.2em 0 0.4em 0;
+}
+h3 {
+    font-size: 1em;
+    font-weight: normal;
+    color: #444;
+    margin: 0 0 0.3em 0;
 }
 textarea {
     width: 100%;
@@ -34,6 +46,7 @@ textarea {
 }
 .group {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.25em;
     padding: 0.2em 0.5em;
@@ -41,10 +54,8 @@ textarea {
     border-radius: 4px;
     background: #fafafa;
 }
-.group > b {
-    font-weight: normal;
-    color: #555;
-    margin-right: 0.2em;
+.hint {
+    color: #666;
 }
 button {
     font: inherit;
@@ -61,8 +72,45 @@ button.small {
     padding: 0 0.4em;
     min-width: 1.8em;
 }
+/* The board on the left, the settings on the right. */
+#main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 25em;
+    gap: 0 1.2em;
+    align-items: start;
+}
+@media (max-width: 60em) {
+    #main {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+#options {
+    min-height: 2em;
+    padding: 0.2em 0.5em;
+    border-radius: 4px;
+    background: #fff6d8;
+}
+#side section {
+    padding: 0.4em 0.6em;
+    margin: 0.4em 0 0.6em 0;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: #fafafa;
+}
+#side .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25em 0.5em;
+    margin: 0.3em 0;
+}
+#side .name {
+    display: inline-block;
+    min-width: 4.5em;
+    color: #555;
+}
 #canvas {
-    margin: 0.5em 0;
+    margin: 0.5em 0 0 0;
     user-select: none;
     -webkit-user-select: none;
     touch-action: none;
@@ -80,9 +128,6 @@ button.small {
 #stats {
     color: #555;
     font-size: 12px;
-}
-#label {
-    width: 5em;
 }
 /* As on the wiki (MediaWiki's shared.css). */
 #preview .tright {
@@ -107,7 +152,7 @@ button.small {
 #dial {
     position: absolute;
     top: 1.8em;
-    left: -4em;
+    left: 0;
     z-index: 10;
     background: white;
     border: 1px solid #999;
@@ -123,8 +168,24 @@ button.small {
     fill: #ffc21a;
 }
 #help {
-    color: #555;
-    font-size: 12px;
+    max-width: 46em;
+    border: 1px solid #999;
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    padding: 0.8em 1.4em;
+}
+#help::backdrop {
+    background: rgba(0, 0, 0, 0.25);
+}
+#help h2:first-child {
+    margin-top: 0;
+}
+#help h3 {
+    font-weight: bold;
+    margin: 0.9em 0 0.2em 0;
+}
+#help p {
+    margin: 0.3em 0;
 }
 #frame-pos {
     min-width: 6.5em;
@@ -142,200 +203,43 @@ kbd {
     background: #f4f4f4;
 }
 </style>
-<!-- A copy of hexboard.css, for the preview: do not edit here, but run
-     tools/embed_gui.js after changing hexboard.css. -->
-<style id="hexboard-css">
-/* Styles for the toolbar that hexboard.js adds to a board once the
-   user has played in it. */
-
-.hexboard-toolbar {
-    position: absolute;     /* float over the page, below the board */
-    top: 100%;
-    left: 0;
-    width: 0;               /* see positionToolbar() in hexboard.js */
-    z-index: 10;
-    white-space: nowrap;
-    font-size: 12px;
-    line-height: 1;
-    text-align: left;
-}
-
-.hexboard-toolbar-inner {
-    display: inline-block;
-    padding: 3px 0 3px 3px;
-    background: #fff;
-    border: 1px solid #c8ccd1;
-    border-radius: 3px;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-    transition: opacity 0.15s, visibility 0.15s;
-}
-
-.hexboard-toolbar-hidden .hexboard-toolbar-inner {
-    visibility: hidden;
-    opacity: 0;
-}
-
-.hexboard-toolbar button {
-    margin: 0 3px 0 0;
-    padding: 2px 5px;
-    min-height: 20px;
-    font: inherit;
-    color: #222;
-    background: #f8f9fa;
-    border: 1px solid #c8ccd1;
-    border-radius: 3px;
-    vertical-align: middle;
-    cursor: pointer;
-}
-
-.hexboard-toolbar button:hover {
-    background: #eaecf0;
-}
-
-.hexboard-toolbar button:disabled {
-    color: #aaa;
-    background: #f8f9fa;
-    cursor: default;
-}
-
-.hexboard-toolbar button svg {
-    display: inline-block;
-    vertical-align: middle;
-}
-
-/* A board with a predefined move sequence always shows its toolbar,
-   which takes up room on the page. */
-.hexboard-toolbar-fixed {
-    position: static;
-    width: auto;
-    margin: 2px 0 4px 0;
-}
-
-.hexboard-toolbar-fixed .hexboard-toolbar-inner {
-    box-shadow: none;
-}
-
-.hexboard-counter {
-    display: inline-block;
-    min-width: 3.5em;
-    margin: 0 3px 0 0;
-    text-align: center;
-    vertical-align: middle;
-    color: #444;
-    font-variant-numeric: tabular-nums;
-}
-
-/* The comments of the frames of a predefined move sequence. They are
-   all in the same grid cell, so that the box is as tall as the
-   longest one, and only the current one is visible. */
-.hexboard-comments {
-    display: grid;
-    min-width: 20em;
-    max-width: 100%;
-    box-sizing: border-box;
-    margin: 0 0 0.5em 0;
-    padding: 0.3em 0.6em;
-    border: 1px solid #c8ccd1;
-    border-radius: 3px;
-    background: #f8f9fa;
-    font-size: 90%;
-    line-height: 1.4;
-}
-
-.hexboard-comment {
-    grid-area: 1 / 1;
-    visibility: hidden;
-}
-
-.hexboard-comment-current {
-    visibility: visible;
-}
-
-.hexboard-comment > :first-child {
-    margin-top: 0;
-}
-
-.hexboard-comment > :last-child {
-    margin-bottom: 0;
-}
-
-/* A board gets keyboard focus when clicked. Don't draw a focus
-   outline around it, so that the diagram's appearance does not
-   change. */
-.hexboard[tabindex]:focus {
-    outline: none;
-}
-
-/* Avoid selecting text when clicking quickly on a playable board. */
-.hexboard[data-hexboard] svg {
-    -webkit-user-select: none;
-    -moz-user-select: none;
-    -ms-user-select: none;
-    user-select: none;
-}
-
-@media print {
-    .hexboard-toolbar {
-        display: none;
-    }
-}
-
-/* Links to cells and frames of a board, from the templates {{cell}}
-   and {{frame}}. */
-.hexboard-ref {
-    border-bottom: 1px dotted;
-    cursor: pointer;
-}
-.hexboard-ref:hover {
-    background: #fff0c0;
-}
-.hexboard-ref-none,
-.hexboard-ref-none:hover {
-    border-bottom: none;
-    cursor: auto;
-    background: none;
-}
-</style>
+<!-- hexboard.css, for the preview: next to this file (in the repository),
+     or from the wiki. -->
+<link rel="stylesheet" href="hexboard.css">
+<link rel="stylesheet" href="load.php?modules=ext.hexboard&amp;only=styles">
 </head>
 <body>
+<header>
 <h1>HexWiki diagram editor</h1>
+<button id="help-button" title="How to use the editor, and its keys (?)">Help</button>
+</header>
 
 <p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram to edit it, or
-start a new board. Click or drag on the board to edit it; the <code>&lt;hexboard&gt;</code>
-markup at the bottom can be copied into a wiki page.</p>
+start a new board; then copy the markup below the board into a wiki page.</p>
 
 <div class="row">
-<textarea id="input" rows="4" spellcheck="false" placeholder="Paste a diagram here"></textarea>
+<textarea id="input" rows="3" spellcheck="false" placeholder="Paste a diagram here"
+  title="A diagram to edit: the markup of a <hexboard> or <hex> tag, or a whole wiki page with several"></textarea>
 </div>
 <div class="bar">
-<select id="choose" hidden></select>
-<span class="group"><button id="new">New board</button>
-<label>size <input id="size" value="9x9" size="5"></label></span>
+<select id="choose" hidden title="The diagram to edit, of those in the pasted text"></select>
+<span class="group"><button id="new" title="Start a new, empty board of the given size">New board</button>
+<label title="Rows x columns, e.g. 11x11, or 9 for 9x9">size <input id="size" value="9x9" size="5"></label></span>
 <span id="warnings"></span>
 </div>
 
-<div class="bar" id="tools">
-<span class="group"><b>Tool</b>
-<button class="tool" data-tool="red" title="Red stone (r)">Red</button>
-<button class="tool" data-tool="blue" title="Blue stone (b)">Blue</button>
-<button class="tool" data-tool="move" title="Numbered moves, alternating colors (m)">Moves</button>
+<div id="main">
+<div id="left">
+<div class="bar">
+<span class="group" id="tools">
+<button class="tool" data-tool="red" title="Red stones: click to place or remove, drag to paint; Shift for blue (r)">Red</button>
+<button class="tool" data-tool="blue" title="Blue stones: click to place or remove, drag to paint; Shift for red (b)">Blue</button>
+<button class="tool" data-tool="move" title="Moves: stones in alternating colors, numbered or not, optionally each in a new frame (m)">Moves</button>
 <button class="tool" data-tool="label" title="Labels: click or drag over cells, then type the label (l)">Label</button>
-<input id="label" placeholder="label" title="The label of the cells chosen with the Label tool: a letter, a number, *, +, -, an arrow, or arrow(n)">
-<span class="popup-anchor"><button id="symbols" class="small" title="Symbols and arrows in 12 directions">Symbols ▾</button>
-<span id="dial" hidden></span></span>
-<button class="tool" data-tool="shade" title="Shading (s)">Shade</button>
-<select id="shade">
-<option value="1">gray</option><option value="2">red</option><option value="3">blue</option>
-</select>
-<button class="tool" data-tool="visible" title="Show or hide cells (v)">Show/hide</button>
-<button class="tool" data-tool="erase" title="Clear stones, labels, and shading (e)">Erase</button>
-<button class="tool" data-tool="select" title="Select cells, to move, copy, or turn them (x)">Select</button>
-</span>
-<span class="group">
-<button id="copy-cells" title="Copy the selected cells (Ctrl+C)">Copy</button>
-<button id="cut-cells" title="Cut the selected cells (Ctrl+X)">Cut</button>
-<button id="paste-cells" title="Paste cells (Ctrl+V)">Paste</button>
-<button id="duplicate" title="Make a copy of the selected cells, to move into place (d)">Duplicate</button>
+<button class="tool" data-tool="shade" title="Shading: click or drag to shade cells, or to remove the shading (s)">Shade</button>
+<button class="tool" data-tool="visible" title="Show or hide cells, to give the board its shape (v)">Show/hide</button>
+<button class="tool" data-tool="erase" title="Erase stones, labels, and shading (e)">Erase</button>
+<button class="tool" data-tool="select" title="Select cells, to move, copy, turn, or mirror them (x)">Select</button>
 </span>
 <span class="group">
 <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -343,116 +247,176 @@ markup at the bottom can be copied into a wiki page.</p>
 </span>
 </div>
 
-<div class="bar">
-<span class="group"><b>Rows</b>
-top <button class="small" data-resize="top 1" title="Add a row at the top">+</button><button class="small" data-resize="top -1" title="Remove the top row">−</button>
-bottom <button class="small" data-resize="bottom 1" title="Add a row at the bottom">+</button><button class="small" data-resize="bottom -1" title="Remove the bottom row">−</button>
-</span>
-<span class="group"><b>Columns</b>
-left <button class="small" data-resize="left 1" title="Add a column on the left">+</button><button class="small" data-resize="left -1" title="Remove the left column">−</button>
-right <button class="small" data-resize="right 1" title="Add a column on the right">+</button><button class="small" data-resize="right -1" title="Remove the right column">−</button>
-</span>
-<span class="group">
-<b>Turn</b>
-<button id="left60" title="Turn the shape by 60 degrees counterclockwise; edges and coordinates need to be adjusted">⟲ 60°</button>
-<button id="right60" title="Turn the shape by 60 degrees clockwise; edges and coordinates need to be adjusted">⟳ 60°</button>
-<button id="rotate" title="Turn the board by 180 degrees">180°</button>
-<button id="reflect" title="Reflect in the long diagonal and swap colors: the same position, seen from the other player">Mirror</button>
-<button id="swap" title="Swap the colors of stones and shading">Swap colors</button>
-<button id="clear" title="Remove all stones, labels, and shading">Clear</button>
-</span>
-</div>
-
-<div class="bar">
-<span class="group"><b>Edges</b>
-<label><input type="checkbox" data-edge="top"> top</label>
-<label><input type="checkbox" data-edge="bottom"> bottom</label>
-<label><input type="checkbox" data-edge="left"> left</label>
-<label><input type="checkbox" data-edge="right"> right</label>
-</span>
-<span class="group"><b>Coordinates</b>
-<label>top <select data-coords="top"></select></label>
-<label>bottom <select data-coords="bottom"></select></label>
-<label>left <select data-coords="left"></select></label>
-<label>right <select data-coords="right"></select></label>
-</span>
-</div>
-<div class="bar">
-<span class="group"><label>Float <select id="float">
-<option value="">none</option><option>left</option><option>right</option><option>inline</option>
-</select></label></span>
-<span class="group"><label>To move <select id="tomove">
-<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
-</select></label></span>
-<span class="group"><label><input type="checkbox" id="play"> playable</label></span>
-<span class="group"><label>Name <input id="name" size="12"></label></span>
-</div>
-
-<div class="bar">
-<span class="group"><b>Frames</b>
-<button class="small" id="frame-first" title="First frame (Home)">⏮</button>
-<button class="small" id="frame-prev" title="Previous frame (Page Up)">◀</button>
-<span id="frame-pos"></span>
-<button class="small" id="frame-next" title="Next frame (Page Down)">▶</button>
-<button class="small" id="frame-last" title="Last frame (End)">⏭</button>
-<button id="frame-insert" title="Add a frame after this one, with the same position, to change (f)">New frame</button>
-<button id="frame-delete" title="Delete this frame; see Edits change">Delete frame</button>
-</span>
-<span class="group" data-frames><label title="Whether changes to this frame, and deleting it, also change the frames after it">Edits change <select id="frame-scope">
-<option value="later">this and later frames</option><option value="this">this frame only</option>
-</select></label></span>
-<span class="group" data-frames><label title="The frame that the wiki shows first">Shown first <select id="frame-initial"></select></label></span>
-<span class="group" data-frames><label title="The player to move in this frame, when the board is played on">To move here <select id="frame-tomove">
-<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
-</select></label></span>
-<span class="group"><b>Moves</b>
+<div id="options" class="bar">
+<span data-for="red blue" class="hint">Click to place or remove a stone, or drag to paint; <kbd>Shift</kbd> gives the other color.</span>
+<span data-for="move">
 <label title="Number the stones that the Moves tool places"><input type="checkbox" id="move-numbers" checked> numbered</label>
-<label title="The next move">next <input id="move-number" title="The number of the next move"></label>
+<label title="The number and color of the next move; change them to start elsewhere">next <input id="move-number" title="The number of the next move"></label>
 <select id="move-color" title="The color of the next move"><option value="red">red</option><option value="blue">blue</option></select>
-<label title="Each move goes into a new frame, after the current one"><input type="checkbox" id="move-frames"> new frame for each</label>
+<label title="Each move goes into a new frame, after the current one, to make a move sequence"><input type="checkbox" id="move-frames"> new frame for each</label>
 <button id="renumber" title="Make the numbers of all numbered stones, in all frames, higher or lower">Shift numbers…</button>
+<span class="hint">Click the last move to take it back.</span>
 </span>
-</div>
-<div class="row" data-frames>
-<textarea id="frame-comment" rows="3" placeholder="Comment for this frame (wiki text)"></textarea>
+<span data-for="label">
+<span class="popup-anchor"><button id="symbols" title="Label the chosen cells with a symbol or an arrow in one of 12 directions">Symbols ▾</button>
+<span id="dial" hidden></span></span>
+<span class="hint">Click or drag over cells, then type a letter, a number, *, +, or −; Delete removes the label.</span>
+</span>
+<span data-for="shade">
+<label title="The color of the shading">color <select id="shade">
+<option value="1">gray</option><option value="2">red</option><option value="3">blue</option>
+</select></label>
+<span class="hint">Click or drag to shade cells, or to remove their shading.</span>
+</span>
+<span data-for="visible" class="hint">Click or drag to hide cells, or to show hidden ones (hatched).</span>
+<span data-for="erase" class="hint">Click or drag to clear cells.</span>
+<span data-for="select">
+<button id="copy-cells" title="Copy the selected cells (Ctrl+C)">Copy</button>
+<button id="cut-cells" title="Cut the selected cells (Ctrl+X)">Cut</button>
+<button id="paste-cells" title="Paste cells, also from another diagram (Ctrl+V)">Paste</button>
+<button id="duplicate" title="Make a copy of the selected cells, to move into place (d)">Duplicate</button>
+<span class="hint">Drag to select; drag the selection to move it.</span>
+</span>
 </div>
 
 <div id="canvas"></div>
 <div id="status"></div>
+
+<div class="bar">
+<span class="group">
+<button class="small" id="frame-first" title="First frame (Home)">⏮</button>
+<button class="small" id="frame-prev" title="Previous frame (←)">◀</button>
+<span id="frame-pos"></span>
+<button class="small" id="frame-next" title="Next frame (→)">▶</button>
+<button class="small" id="frame-last" title="Last frame (End)">⏭</button>
+<button id="frame-insert" title="Add a frame after this one, with the same position, to change (f)">New frame</button>
+<button id="frame-delete" title="Delete this frame; see Edits change, under Frames">Delete frame</button>
+</span>
+</div>
+<div class="row" data-frames>
+<textarea id="frame-comment" rows="3" placeholder="Comment for this frame (wiki text)"
+  title="The comment shown with this frame: wiki text, which can have links and formatting"></textarea>
+</div>
+</div>
+
+<div id="side">
+<section title="With cells selected, the turns, Mirror, Swap colors, and Clear apply to them">
+<h3>Board</h3>
+<div class="line"><span class="name">Rows</span>
+top <button class="small" data-resize="top 1" title="Add a row at the top">+</button><button class="small" data-resize="top -1" title="Remove the top row">−</button>
+bottom <button class="small" data-resize="bottom 1" title="Add a row at the bottom">+</button><button class="small" data-resize="bottom -1" title="Remove the bottom row">−</button>
+</div>
+<div class="line"><span class="name">Columns</span>
+left <button class="small" data-resize="left 1" title="Add a column on the left">+</button><button class="small" data-resize="left -1" title="Remove the left column">−</button>
+right <button class="small" data-resize="right 1" title="Add a column on the right">+</button><button class="small" data-resize="right -1" title="Remove the right column">−</button>
+</div>
+<div class="line">
+<button id="left60" title="Turn the shape by 60 degrees counterclockwise; edges and coordinates need to be adjusted">⟲ 60°</button>
+<button id="right60" title="Turn the shape by 60 degrees clockwise; edges and coordinates need to be adjusted">⟳ 60°</button>
+<button id="rotate" title="Turn the board by 180 degrees">180°</button>
+<button id="reflect" title="Reflect in the long diagonal and swap colors: the same position, seen from the other player">Mirror</button>
+</div>
+<div class="line">
+<button id="swap" title="Swap the colors of stones and shading">Swap colors</button>
+<button id="clear" title="Remove all stones, labels, and shading (of the selected cells, if any)">Clear</button>
+</div>
+</section>
+
+<section>
+<h3>Edges and coordinates</h3>
+<div class="line"><span class="name">Edges</span>
+<label title="Show the top edge"><input type="checkbox" data-edge="top"> top</label>
+<label title="Show the bottom edge"><input type="checkbox" data-edge="bottom"> bottom</label>
+<label title="Show the left edge"><input type="checkbox" data-edge="left"> left</label>
+<label title="Show the right edge"><input type="checkbox" data-edge="right"> right</label>
+</div>
+<div class="line"><span class="name">Letters</span>
+<label title="Column letters along the top: none, only for the visible cells (partial), or for all columns (full)">top <select data-coords="top"></select></label>
+<label title="Column letters along the bottom">bottom <select data-coords="bottom"></select></label>
+</div>
+<div class="line"><span class="name">Numbers</span>
+<label title="Row numbers on the left: none, only for the visible cells (partial), or for all rows (full)">left <select data-coords="left"></select></label>
+<label title="Row numbers on the right">right <select data-coords="right"></select></label>
+</div>
+</section>
+
+<section>
+<h3>On the page</h3>
+<div class="line"><label title="Where the diagram goes: on its own line (none), at the left or right with text flowing around it, or within a line of text (inline)"><span class="name">Float</span> <select id="float">
+<option value="">none</option><option>left</option><option>right</option><option>inline</option>
+</select></label></div>
+<div class="line"><label title="Whose turn it is when readers play on the board; auto works it out from the position"><span class="name">To move</span> <select id="tomove">
+<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
+</select></label></div>
+<div class="line"><label title="Whether readers can play on the board"><input type="checkbox" id="play"> playable</label></div>
+<div class="line"><label title="A name for the board, for links to its cells and frames from elsewhere on the page"><span class="name">Name</span> <input id="name" size="14"></label></div>
+</section>
+
+<section data-frames>
+<h3>Frames</h3>
+<div class="line"><label title="The frame that the wiki shows first"><span class="name">Shown first</span> <select id="frame-initial"></select></label></div>
+<div class="line"><label title="The player to move in this frame, when readers play on the board"><span class="name">To move here</span> <select id="frame-tomove">
+<option value="">auto</option><option value="red">red</option><option value="blue">blue</option>
+</select></label></div>
+<div class="line"><label title="Whether changes to this frame, and deleting it, also change the frames after it, up to the first one that changes the same cell itself"><span class="name">Edits change</span> <select id="frame-scope">
+<option value="later">this and later frames</option><option value="this">this frame only</option>
+</select></label></div>
+</section>
 <div id="note"></div>
+</div>
+</div>
 
 <h2>Markup</h2>
 <div class="row">
-<textarea id="output" rows="6" spellcheck="false" readonly></textarea>
+<textarea id="output" rows="6" spellcheck="false" readonly title="The markup of the diagram, to copy into a wiki page"></textarea>
 </div>
 <div class="row">
-<button id="copy">Copy markup</button>
+<button id="copy" title="Copy the markup to the clipboard">Copy markup</button>
 <span id="stats"></span>
 </div>
 
 <h2>On the wiki</h2>
-<div id="preview"></div>
+<div id="preview" title=""></div>
 
-<p id="help">Keys: <kbd>r</kbd> red, <kbd>b</kbd> blue, <kbd>m</kbd> moves, <kbd>l</kbd> label,
-<kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>x</kbd> select, <kbd>Ctrl+Z</kbd> undo,
-<kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back. <kbd>Shift</kbd>-click
-places a stone of the other color. As in the markup, a label belongs to its stone (or empty cell), and
-goes when the stone comes, goes, or changes color.<br>
-Labels: with the Label tool, click a cell (or drag over cells, or <kbd>Shift</kbd>-click to add cells),
-then type a letter, a number, <kbd>*</kbd>, <kbd>+</kbd>, or <kbd>-</kbd>, or choose a symbol or arrow
-from Symbols; <kbd>Delete</kbd>, <kbd>Backspace</kbd>, or <kbd>Space</kbd> removes the label, the arrow keys
-move on to the next cell, and <kbd>Esc</kbd> ends.<br>
-Frames: <kbd>←</kbd> and <kbd>→</kbd> (or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>) go to the previous
-and next frame, <kbd>Home</kbd>
-and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame. With "Edits change: this and
-later frames", changes to a frame, and deleting it, carry over into the frames after it, up to the first
-one that changes the same cell itself.<br>
-Selecting: drag to select cells, with <kbd>Shift</kbd> to add to the selection; <kbd>Ctrl+A</kbd>
-selects all. Drag the selection, or use the arrow keys, to move it; drag with <kbd>Ctrl</kbd> or
-<kbd>Alt</kbd> to move a copy, or press <kbd>d</kbd> (Duplicate) for a copy to move. Turn, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
+<dialog id="help">
+<h2>Using the diagram editor</h2>
+<p>Paste a diagram, or start a new board. Choose a tool, and click or drag on the board; the markup
+below the board is what goes into the wiki page, and the preview shows the diagram as on the wiki.
+The diagram is kept when the page is reloaded; New board starts afresh.</p>
+
+<h3>Tools</h3>
+<p><kbd>r</kbd> Red, <kbd>b</kbd> Blue: click to place or remove a stone, or drag to paint;
+<kbd>Shift</kbd>-click gives the other color. As in the markup, a label belongs to its stone (or empty
+cell), and goes when a stone comes, goes, or changes color.</p>
+<p><kbd>m</kbd> Moves: stones in alternating colors, numbered or not. The next number and color can be
+changed; Shift numbers… changes the numbers of all numbered stones. With "new frame for each", each move
+makes a new frame, for a move sequence. Click the last move to take it back.</p>
+<p><kbd>l</kbd> Label: click a cell (or drag over cells, or <kbd>Shift</kbd>-click to add cells), then
+type a letter, a number, <kbd>*</kbd>, <kbd>+</kbd>, or <kbd>-</kbd>, or choose a symbol or arrow from
+Symbols. <kbd>Delete</kbd>, <kbd>Backspace</kbd>, or <kbd>Space</kbd> removes the label, the arrow keys
+move on to the next cell, and <kbd>Esc</kbd> ends.</p>
+<p><kbd>s</kbd> Shade, <kbd>v</kbd> Show/hide (hidden cells are hatched), <kbd>e</kbd> Erase.</p>
+<p><kbd>x</kbd> Select: drag to select cells, with <kbd>Shift</kbd> to add to the selection;
+<kbd>Ctrl+A</kbd> selects all. Drag the selection, or use the arrow keys, to move it; drag with
+<kbd>Ctrl</kbd> or <kbd>Alt</kbd> to move a copy, or press <kbd>d</kbd> (Duplicate) for a copy to move.
+The turns, Mirror, Swap colors, and Clear then apply to the selection. <kbd>Ctrl+C</kbd>,
 <kbd>Ctrl+X</kbd>, and <kbd>Ctrl+V</kbd> copy, cut, and paste, also into another diagram;
 <kbd>Delete</kbd> clears the selected cells. The selection floats above the board until you click
 elsewhere or press <kbd>Enter</kbd> or <kbd>Esc</kbd>.</p>
+
+<h3>Frames</h3>
+<p>A diagram with frames is a sequence of positions, each with an optional comment, which readers step
+through. <kbd>←</kbd> and <kbd>→</kbd> (or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>) go to the previous
+and next frame, <kbd>Home</kbd> and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame.
+With "Edits change: this and later frames", changes to a frame, and deleting it, carry over into the
+frames after it, up to the first one that changes the same cell itself; with "this frame only", the
+frames after it stay as they are.</p>
+
+<h3>Other keys</h3>
+<p><kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo, <kbd>?</kbd> this help. Keys on the preview's board
+(after clicking it) work as on the wiki.</p>
+<p><button id="help-close">Close</button></p>
+</dialog>
 
 <script id="hexdiagram">
 // The core of the diagram editor: a model of a diagram, a parser for
@@ -4048,7 +4012,6 @@ if (typeof module !== 'undefined') {
         showSettings();
         scheduleWrite();
         showNote();
-        showTargetLabel();
         showStatus(hover);
     }
 
@@ -4130,18 +4093,6 @@ if (typeof module !== 'undefined') {
         targets = cells;
         typed = '';
         labelEdit = false;
-        showTargetLabel();
-    }
-
-    // Show the label of the chosen cells in the text box.
-    function showTargetLabel() {
-        var labels = new Set();
-        targets.forEach(function (x, k) {
-            labels.add(H.noLabel(d.labels.get(k)) ? '' : H.labelText(d.labels.get(k)));
-        });
-        if (document.activeElement !== $('label')) {
-            $('label').value = labels.size === 1 ? Array.from(labels)[0] : '';
-        }
     }
 
     // A key typed with the Label tool; returns true if it was used.
@@ -4181,7 +4132,6 @@ if (typeof module !== 'undefined') {
         } else {
             return false;
         }
-        showTargetLabel();
         showStatus(hover);
         return true;
     }
@@ -4447,7 +4397,6 @@ if (typeof module !== 'undefined') {
             k = H.key(cell.x, cell.y);
             if (!targets.has(k)) {
                 targets.set(k, true);
-                showTargetLabel();
                 showStatus(hover);
             }
         } else if (drag && cell) {
@@ -4563,6 +4512,10 @@ if (typeof module !== 'undefined') {
         document.querySelectorAll('button.tool').forEach(function (b) {
             b.classList.toggle('active', b.getAttribute('data-tool') === name);
         });
+        // The options of the tool.
+        document.querySelectorAll('[data-for]').forEach(function (e) {
+            e.hidden = e.getAttribute('data-for').split(' ').indexOf(name) < 0;
+        });
         showStatus(hover);
     }
 
@@ -4570,18 +4523,6 @@ if (typeof module !== 'undefined') {
         b.addEventListener('click', function () {
             setTool(b.getAttribute('data-tool'));
         });
-    });
-    $('label').addEventListener('input', function () {
-        var label = H.parseLabel($('label').value);
-        if (label === null) {
-            $('status').textContent = 'Invalid label: ' + $('label').value;
-            return;
-        }
-        typed = '';
-        setLabel(label);
-    });
-    $('label').addEventListener('blur', function () {
-        labelEdit = false;
     });
     // A dial with the 12 arrows, pointing outwards, and the symbols *,
     // +, and - in the middle.
@@ -4598,7 +4539,6 @@ if (typeof module !== 'undefined') {
                 typed = '';
                 labelEdit = false;
                 setLabel(label);
-                showTargetLabel();
             });
             var title = svgElement('title', {});
             title.textContent = H.labelText(label);
@@ -4870,8 +4810,14 @@ if (typeof module !== 'undefined') {
         var keys = {r: 'red', b: 'blue', m: 'move', l: 'label', s: 'shade', v: 'visible', e: 'erase', x: 'select'};
         var arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
         var k = evt.key.length === 1 ? evt.key.toLowerCase() : evt.key;
-        // Keys on the preview's board belong to it (hexboard.js).
-        if (preview.contains(document.activeElement)) {
+        // Keys on the preview's board belong to it (hexboard.js), and
+        // those in the help to the help.
+        if (preview.contains(document.activeElement) || $('help').open) {
+            return;
+        }
+        if (evt.key === '?' && target !== 'TEXTAREA' && target !== 'INPUT') {
+            $('help').showModal();
+            evt.preventDefault();
             return;
         }
         if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && target !== 'TEXTAREA' && target !== 'INPUT') {
@@ -5018,6 +4964,13 @@ if (typeof module !== 'undefined') {
     });
     window.addEventListener('resize', drawCanvas);
 
+    $('help-button').addEventListener('click', function () {
+        $('help').showModal();
+    });
+    $('help-close').addEventListener('click', function () {
+        $('help').close();
+    });
+
     // ------------------------------------------------------------------
     // Keeping the diagram over a reload, a crash, or a closed tab: each
     // tab keeps its own diagram (sessionStorage, which survives reloads
@@ -5084,1236 +5037,27 @@ if (typeof module !== 'undefined') {
     showSettings();
 }());
 </script>
-<!-- A copy of hexboard.js, which makes the preview work as on the wiki:
-     do not edit here, but run tools/embed_gui.js after changing
-     hexboard.js. -->
-<script id="hexboard-js">
-// Copyright (c) 2026 Peter Selinger.
-// License: GNU General Public License v3, see LICENSE for details.
-
-// Make the boards generated by hexboard.php playable: clicking on an
-// empty cell places a stone of the color whose turn it is. Once the
-// user has placed a stone, a toolbar appears below the board, with
-// buttons for going to the start of the move list, back one move,
-// forward one move, to the end of the move list, and for changing
-// whose turn it is. Shift-click places a stone of the other color.
-// After clicking on a board, the keyboard can be used: the arrow keys
-// (or Ctrl-Z and Ctrl-Y/Ctrl-Shift-Z) go back and forward one move,
-// Home and End go to the start and the end of the move list, and r,
-// b, and c make it Red's or Blue's turn, or switch whose turn it is.
-// The keys act on the board under the mouse, if any, and otherwise on
-// the board used last. Clicking elsewhere turns the keys off.
-//
-// The toolbar floats below the board, over the content of the page.
-// Only the board under the mouse shows its toolbar (after a short
-// delay, so that boards passing under the mouse don't flash their
-// toolbars), and only once the board has been played in. Esc hides
-// the toolbar until the mouse leaves the board and comes back, or the
-// user clicks on the board or uses a key on it.
-//
-// Links in the text of the page can highlight cells of a board, or go
-// to a frame of a predefined move sequence (see "Links" below).
-//
-// Note: this file is loaded through ResourceLoader, which in
-// MediaWiki 1.23 only understands ES5. Do not use any newer
-// JavaScript syntax (let, const, arrow functions, classes, template
-// strings, etc.).
-
+<!-- hexboard.js makes the preview work as on the wiki. It is next to this
+     file in the repository; on the wiki, it comes from ResourceLoader
+     (which expects the mw object of MediaWiki pages). -->
+<script>
 (function () {
     'use strict';
-
-    var SVGNS = 'http://www.w3.org/2000/svg';
-
-    // Cell contents, as encoded by hexboard.php.
-    var INVISIBLE = '.';
-    var EMPTY = 'e';
-    var RED = 'r';
-    var BLUE = 'b';
-
-    // Sizes and colors. These must match the ones in hexboard.php.
-    var CIRC_RADIUS = 50;
-    var CIRC_LABEL_COLOR = 'white';
-    var LETTER_LABEL_COLOR = 'black';
-    var RED_COLOR = 'red';
-    var BLUE_COLOR = 'blue';
-
-    // Sizes and colors used only here.
-    var DOT_RADIUS = 12;          // the last move marker
-    var DOT_COLOR = 'white';
-    // The hover ghost stone is a transparent stone. A transparent
-    // pure blue looks purple, so the blue ghost uses a lighter blue.
-    var GHOST_OPACITY = 0.25;
-    var GHOST_RED_COLOR = RED_COLOR;
-    var GHOST_BLUE_COLOR = '#0a64ff';
-
-    // How long the mouse must be over a board before its toolbar is
-    // shown, and how long a toolbar stays visible after the mouse
-    // leaves the board, in milliseconds.
-    var SHOW_DELAY = 200;
-    var HIDE_DELAY = 300;
-
-    function other(color) {
-        return color === RED ? BLUE : RED;
-    }
-
-    function colorName(color) {
-        return color === RED ? RED_COLOR : BLUE_COLOR;
-    }
-
-    function svgElement(name, attrs) {
-        var el = document.createElementNS(SVGNS, name);
-        var key;
-        for (key in attrs) {
-            if (attrs.hasOwnProperty(key)) {
-                el.setAttribute(key, attrs[key]);
-            }
+    var urls = ['hexboard.js', 'load.php?modules=ext.hexboard&only=scripts'];
+    function load(i) {
+        var script;
+        if (i >= urls.length || window.hexboardInit) {
+            return;
         }
-        return el;
-    }
-
-    // ----------------------------------------------------------------------
-    // Drawing. The functions in this section mirror the corresponding
-    // ones in the T_SVG class of hexboard.php, and must produce the
-    // same output.
-
-    // Labels are styled differently depending on whether they are on
-    // a stone or on an empty cell.
-    var STYLE_CIRCLABEL = 0;
-    var STYLE_LETTERLABEL = 1;
-
-    function drawCircle(x, y, color) {
-        return svgElement('circle', {
-            'class': color === RED ? 'vertcirc' : 'horizcirc',
-            'cx': x,
-            'cy': y,
-            'r': CIRC_RADIUS
-        });
-    }
-
-    function labelColor(style) {
-        return style === STYLE_CIRCLABEL ? CIRC_LABEL_COLOR : LETTER_LABEL_COLOR;
-    }
-
-    function labelWidth(style) {
-        return style === STYLE_CIRCLABEL ? 9 : 8;
-    }
-
-    function drawString(x, y, label, style) {
-        var size = label.length >= 3 ? 50 : 67;
-        var el = svgElement('text', {
-            'class': style === STYLE_CIRCLABEL ? 'circlabel' : 'letterlabel',
-            'font-size': size,
-            'x': x,
-            'y': y + (size === 67 ? 22 : 17)
-        });
-        el.textContent = label;
-        return el;
-    }
-
-    function drawPlus(x, y, style) {
-        return svgElement('path', {
-            'stroke-linecap': 'butt',
-            'stroke-width': labelWidth(style),
-            'stroke': labelColor(style),
-            'd': 'M' + (x - 25) + ',' + y + 'L' + (x + 25) + ',' + y +
-                'M' + x + ',' + (y - 25) + 'L' + x + ',' + (y + 25)
-        });
-    }
-
-    function drawMinus(x, y, style) {
-        return svgElement('path', {
-            'stroke-linecap': 'butt',
-            'stroke-width': labelWidth(style),
-            'stroke': labelColor(style),
-            'd': 'M' + (x - 25) + ',' + y + 'L' + (x + 25) + ',' + y
-        });
-    }
-
-    function drawArrow(x, y, dir, style) {
-        return svgElement('path', {
-            'transform': 'translate(' + x + ',' + y + ') rotate(' + (dir * 30) + ')',
-            'fill': 'none',
-            'stroke-linecap': 'butt',
-            'stroke-width': labelWidth(style),
-            'stroke': labelColor(style),
-            'd': 'M-20,-2L0,-25L20,-2M0,-25L0,25'
-        });
-    }
-
-    function drawStar(x, y, style) {
-        var g = svgElement('g', {
-            'transform': 'translate(' + x + ',' + y + ')',
-            'fill': 'none',
-            'stroke-linecap': 'butt',
-            'stroke-width': labelWidth(style),
-            'stroke': labelColor(style)
-        });
-        g.appendChild(svgElement('path', {'d': 'M0,-30L0,30'}));
-        g.appendChild(svgElement('path', {'transform': 'rotate(58)', 'd': 'M0,-30L0,30'}));
-        g.appendChild(svgElement('path', {'transform': 'rotate(302)', 'd': 'M0,-30L0,30'}));
-        return g;
-    }
-
-    // Return an element for the given label, or null if there is none.
-    function drawLabel(x, y, label, style) {
-        if (label === undefined || label === '' || label === '0') {
-            return null;
-        } else if (label === 'star') {
-            return drawStar(x, y, style);
-        } else if (label === 'plus') {
-            return drawPlus(x, y, style);
-        } else if (label === 'minus') {
-            return drawMinus(x, y, style);
-        } else if (label.substring(0, 5) === 'arrow') {
-            return drawArrow(x, y, parseInt(label.substring(5), 10), style);
-        } else {
-            return drawString(x, y, label, style);
-        }
-    }
-
-    function drawDot(x, y) {
-        return svgElement('circle', {
-            'class': 'hexboard-lastmove',
-            'cx': x,
-            'cy': y,
-            'r': DOT_RADIUS,
-            'fill': DOT_COLOR,
-            'stroke': 'none'
-        });
-    }
-
-    function drawGhost(x, y, color) {
-        return svgElement('circle', {
-            'cx': x,
-            'cy': y,
-            'r': CIRC_RADIUS,
-            'fill': color === RED ? GHOST_RED_COLOR : GHOST_BLUE_COLOR,
-            'stroke': 'black',
-            'stroke-width': 5,
-            'opacity': GHOST_OPACITY
-        });
-    }
-
-    // A small icon for the toolbar buttons, as an SVG string.
-    // Shapes: 'first' (|<), 'prev' (<), 'next' (>), 'last' (>|).
-    function icon(shape) {
-        var paths = {
-            'first': 'M2,2h2v10h-2zM12,2v10l-7,-5z',
-            'prev': 'M10,2v10l-7,-5z',
-            'next': 'M4,2v10l7,-5z',
-            'last': 'M12,2h-2v10h2zM2,2v10l7,-5z',
-            'main': 'M7,2A5,5 0 1,1 2,7h2A3,3 0 1,0 7,4zM7,0v6l-3,-3z'
+        window.mw = window.mw || {loader: {state: function () {}}};
+        script = document.createElement('script');
+        script.src = urls[i];
+        script.onload = script.onerror = function () {
+            load(i + 1);
         };
-        return '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">' +
-            '<path fill="currentColor" d="' + paths[shape] + '"/></svg>';
+        document.head.appendChild(script);
     }
-
-    function stoneIcon(color) {
-        return '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">' +
-            '<circle cx="7" cy="7" r="5.5" fill="' + colorName(color) +
-            '" stroke="black" stroke-width="1"/></svg>';
-    }
-
-    // ----------------------------------------------------------------------
-    // A playable board.
-
-    var SHADE_COLORS = {g: '#c8c8c8', r: '#ffc4c0', b: '#c0d8ff'};
-
-    // Mirrors T_SVG::draw_shade() in hexboard.php.
-    function drawShade(x, y, color) {
-        return svgElement('path', {
-            'class': 'bodypath',
-            style: 'fill:' + color + ';',
-            d: 'M' + x + ',' + (y + 82) + 'l71,-41v-82l-71,-41l-71,41v82z'
-        });
-    }
-
-    // Expand the frames as given by hexboard.php, where each frame but
-    // the first only lists what changed, into full positions.
-    function expandFrames(list) {
-        var frames = [];
-        var i, f, prev, cells, labels, shading, k;
-        for (i = 0; i < list.length; i++) {
-            f = list[i];
-            if (i === 0) {
-                cells = f.cells.split('');
-                labels = f.labels;
-                shading = f.shading;
-            } else {
-                prev = frames[i - 1];
-                cells = prev.cells.slice();
-                labels = copy(prev.labels);
-                shading = copy(prev.shading);
-                for (k in f.cells) {
-                    if (f.cells.hasOwnProperty(k)) {
-                        cells[Number(k)] = f.cells[k];
-                    }
-                }
-                update(labels, f.labels);
-                update(shading, f.shading);
-            }
-            frames.push({cells: cells, labels: labels, shading: shading, dot: f.dot, tomove: f.tomove});
-        }
-        return frames;
-    }
-
-    function copy(obj) {
-        var result = {};
-        var k;
-        for (k in obj) {
-            if (obj.hasOwnProperty(k)) {
-                result[k] = obj[k];
-            }
-        }
-        return result;
-    }
-
-    // Apply changes to a map, where "" means removal.
-    function update(obj, changes) {
-        var k;
-        for (k in changes) {
-            if (changes.hasOwnProperty(k)) {
-                if (changes[k] === '') {
-                    delete obj[k];
-                } else {
-                    obj[k] = changes[k];
-                }
-            }
-        }
-    }
-
-    function Board(div) {
-        var data = JSON.parse(div.getAttribute('data-hexboard'));
-        this.div = div;
-        this.svg = div.querySelector('svg');
-        this.pieces = this.svg.querySelector('g.hexboard-pieces');
-        this.rows = data.rows;
-        this.cols = data.cols;
-        this.x0 = data.x0;
-        this.y0 = data.y0;
-        this.noplay = !!data.noplay;
-        // The predefined frames, each with the full position: cells
-        // (an array), labels, shading (or null if the shading never
-        // changes), dot (the cell of the last move, or -1), and
-        // tomove. An ordinary diagram has a single frame.
-        this.frames = data.frames ? expandFrames(data.frames) :
-            [{cells: data.cells.split(''), labels: data.labels, shading: null, dot: -1, tomove: data.tomove}];
-        this.hasFrames = !!data.frames;
-        // The move list consists of the first this.limit frames,
-        // followed by the moves the user played. Each move is an
-        // object {idx, color}, where idx is the cell index and color
-        // is the color of the stone. When the user plays in a frame,
-        // the frames after it become unreachable, until the user goes
-        // back to the main line.
-        this.limit = this.frames.length;
-        this.moves = [];
-        // The current position in the move list: 0 is the first
-        // frame, and this.end() is the last position.
-        this.current = data.frames ? data.frame : 0;
-        this.comments = div.querySelectorAll('.hexboard-comment');
-        this.shadingLayer = this.svg.querySelector('g.hexboard-shading');
-        this.setPosition();
-        this.setToMove();
-        // The cell currently under the mouse, or -1.
-        this.hoverIdx = -1;
-        this.hoverShift = false;
-        this.hoverLayer = null;
-        this.toolbar = null;
-        // Make the board focusable (by clicking, but not by Tab, as
-        // there can be hundreds of boards on a page), for keyboard
-        // navigation.
-        div.setAttribute('tabindex', '-1');
-    }
-
-    // Calculate the viewport coordinates of the center of a cell.
-    // This mirrors T_SVG::ij_to_xy() in hexboard.php.
-    Board.prototype.center = function (idx) {
-        var row = Math.floor(idx / this.cols);
-        var col = idx % this.cols;
-        return {
-            x: 71 * (2 * col + row) + this.x0 + 71,
-            y: 123 * row + this.y0 + 82
-        };
-    };
-
-    // Return the index of the cell at the given mouse event, or -1 if
-    // the event is not over a visible cell.
-    Board.prototype.cellAt = function (event) {
-        var ctm = this.svg.getScreenCTM();
-        if (!ctm) {
-            return -1;
-        }
-        var pt = this.svg.createSVGPoint();
-        pt.x = event.clientX;
-        pt.y = event.clientY;
-        pt = pt.matrixTransform(ctm.inverse());
-        // The cell is the one whose center is nearest.
-        var row0 = Math.round((pt.y - this.y0 - 82) / 123);
-        var best = -1;
-        var bestDist = 82 * 82;  // ignore points outside the board
-        var row, col, col0, x, y, d;
-        for (row = row0 - 1; row <= row0 + 1; row++) {
-            if (row < 0 || row >= this.rows) {
-                continue;
-            }
-            col0 = Math.round(((pt.x - this.x0 - 71) / 71 - row) / 2);
-            for (col = col0 - 1; col <= col0 + 1; col++) {
-                if (col < 0 || col >= this.cols) {
-                    continue;
-                }
-                x = 71 * (2 * col + row) + this.x0 + 71;
-                y = 123 * row + this.y0 + 82;
-                d = (pt.x - x) * (pt.x - x) + (pt.y - y) * (pt.y - y);
-                if (d < bestDist) {
-                    bestDist = d;
-                    best = row * this.cols + col;
-                }
-            }
-        }
-        if (best >= 0 && this.cells[best] === INVISIBLE) {
-            return -1;
-        }
-        return best;
-    };
-
-    // Is the given cell one where a stone can be placed?
-    Board.prototype.playable = function (idx) {
-        return idx >= 0 && !this.noplay && this.cells[idx] === EMPTY;
-    };
-
-    // The last position in the move list.
-    Board.prototype.end = function () {
-        return this.limit - 1 + this.moves.length;
-    };
-
-    // Compute the current position (this.cells, this.base, this.dot)
-    // from the frames and the moves.
-    Board.prototype.setPosition = function () {
-        var k = Math.min(this.current, this.limit - 1);
-        var i, move;
-        this.base = this.frames[k];
-        this.cells = this.base.cells.slice();
-        for (i = 0; i < this.current - k; i++) {
-            move = this.moves[i];
-            this.cells[move.idx] = move.color;
-        }
-        this.dot = this.current > k ? this.moves[this.current - k - 1].idx : this.base.dot;
-    };
-
-    // Return the label of a cell in the current position. Placing a
-    // stone on a cell removes its label.
-    Board.prototype.label = function (idx) {
-        if (this.cells[idx] !== this.base.cells[idx]) {
-            return '';
-        }
-        return this.base.labels[String(idx)];
-    };
-
-    // Redraw the stones and labels.
-    Board.prototype.redraw = function () {
-        var g = this.pieces;
-        var idx, c, p, el, last;
-        while (g.firstChild) {
-            g.removeChild(g.firstChild);
-        }
-        for (idx = 0; idx < this.cells.length; idx++) {
-            c = this.cells[idx];
-            if (c === INVISIBLE) {
-                continue;
-            }
-            p = this.center(idx);
-            if (c === RED || c === BLUE) {
-                g.appendChild(drawCircle(p.x, p.y, c));
-                el = drawLabel(p.x, p.y, this.label(idx), STYLE_CIRCLABEL);
-            } else {
-                el = drawLabel(p.x, p.y, this.label(idx), STYLE_LETTERLABEL);
-            }
-            if (el) {
-                g.appendChild(el);
-            }
-        }
-        // Mark the last move, unless the stone has a label.
-        last = this.dot;
-        if (last >= 0 && !this.label(last)) {
-            p = this.center(last);
-            g.appendChild(drawDot(p.x, p.y));
-        }
-        this.redrawShading();
-        this.updateComments();
-        this.updateToolbar();
-        this.refreshHover();
-    };
-
-    // Redraw the shading, which can change from frame to frame.
-    Board.prototype.redrawShading = function () {
-        var g = this.shadingLayer;
-        var shading = this.base.shading;
-        var idx, p;
-        if (!g || !shading) {
-            return;
-        }
-        while (g.firstChild) {
-            g.removeChild(g.firstChild);
-        }
-        for (idx in shading) {
-            if (shading.hasOwnProperty(idx) && SHADE_COLORS[shading[idx]]) {
-                p = this.center(Number(idx));
-                g.appendChild(drawShade(p.x, p.y, SHADE_COLORS[shading[idx]]));
-            }
-        }
-    };
-
-    // Show the comment of the current frame, if any. Moves played by
-    // the user have no comments.
-    Board.prototype.updateComments = function () {
-        var i, el, k;
-        for (i = 0; i < this.comments.length; i++) {
-            el = this.comments[i];
-            k = Number(el.getAttribute('data-frame'));
-            el.className = k === this.current && k < this.limit ?
-                'hexboard-comment hexboard-comment-current' : 'hexboard-comment';
-        }
-    };
-
-    // Place a stone on the given cell. If swap is true, place a stone
-    // of the other color.
-    Board.prototype.play = function (idx, swap) {
-        var color = swap ? other(this.toMove) : this.toMove;
-        if (this.current < this.limit - 1) {
-            // Playing in a frame makes the later frames unreachable.
-            this.limit = this.current + 1;
-            this.moves = [];
-        } else {
-            // Playing a new move discards any moves that were undone.
-            this.moves.length = this.current - (this.limit - 1);
-        }
-        this.moves.push({idx: idx, color: color});
-        this.go(this.current + 1);
-    };
-
-    // After navigating, whose turn it is follows from the move list:
-    // the color of the next stone, if any; otherwise the opposite of
-    // the previous stone; or, with no moves, the diagram's default.
-    // (Changing whose turn it is only affects the next stone.) The
-    // frames say whose turn it is in them, following the same rule.
-    Board.prototype.setToMove = function () {
-        var k = this.current - (this.limit - 1);
-        if (k < 0 || (k === 0 && this.moves.length === 0)) {
-            this.toMove = this.frames[this.current].tomove;
-        } else if (k < this.moves.length) {
-            this.toMove = this.moves[k].color;
-        } else {
-            this.toMove = other(this.moves[k - 1].color);
-        }
-    };
-
-    // Go to the given position in the move list.
-    Board.prototype.go = function (position) {
-        this.current = position;
-        this.setPosition();
-        this.setToMove();
-        this.redraw();
-        this.showToolbar();
-    };
-
-    Board.prototype.undo = function () {
-        if (this.current > 0) {
-            this.go(this.current - 1);
-        }
-    };
-
-    Board.prototype.redo = function () {
-        if (this.current < this.end()) {
-            this.go(this.current + 1);
-        }
-    };
-
-    // Go to the start of the move list.
-    Board.prototype.first = function () {
-        if (this.current > 0) {
-            this.go(0);
-        }
-    };
-
-    Board.prototype.last = function () {
-        if (this.current < this.end()) {
-            this.go(this.end());
-        }
-    };
-
-    // Remove the user's moves. If the current position is one of
-    // them, go back to the frame where the user left the main line;
-    // otherwise, stay in the current frame.
-    Board.prototype.mainLine = function () {
-        if (this.moves.length > 0) {
-            var k = Math.min(this.current, this.limit - 1);
-            this.limit = this.frames.length;
-            this.moves = [];
-            this.go(k);
-        }
-    };
-
-    // Go to the given frame of the main line, removing the user's
-    // moves, if any.
-    Board.prototype.goFrame = function (k) {
-        this.limit = this.frames.length;
-        this.moves = [];
-        this.go(Math.max(0, Math.min(k, this.frames.length - 1)));
-    };
-
-    // A summary of the board's state, to see whether it has changed.
-    Board.prototype.state = function () {
-        return [this.current, this.limit, this.moves.length, this.toMove, !!this.toolbar].join();
-    };
-
-    Board.prototype.switchColor = function () {
-        this.toMove = other(this.toMove);
-        this.updateToolbar();
-        this.refreshHover();
-    };
-
-    // Make it the given color's turn. This counts as playing in the
-    // board, so the toolbar appears.
-    Board.prototype.setColor = function (color) {
-        if (this.noplay) {
-            return;
-        }
-        if (color !== this.toMove) {
-            this.switchColor();
-        }
-        this.showToolbar();
-    };
-
-    // ----------------------------------------------------------------------
-    // Toolbar.
-
-    // The toolbar floats below the board, so that it does not change
-    // the layout of the page. It is a zero-width box positioned at the
-    // bottom left of the board's container; its contents are
-    // positioned horizontally by positionToolbar().
-    Board.prototype.makeToolbar = function () {
-        var self = this;
-        var bar = document.createElement('div');
-        var inner = document.createElement('span');
-        // The toolbar of a diagram with a predefined move sequence is
-        // always visible, and takes up room on the page.
-        this.fixed = this.hasFrames;
-        bar.className = this.fixed ? 'hexboard-toolbar hexboard-toolbar-fixed' :
-            'hexboard-toolbar hexboard-toolbar-hidden';
-        inner.className = 'hexboard-toolbar-inner';
-        bar.appendChild(inner);
-        this.div.style.position = 'relative';
-        function button(action, html, title, fn) {
-            var b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'hexboard-' + action;
-            b.title = title;
-            b.innerHTML = html;
-            b.addEventListener('click', function () {
-                fn.call(self);
-                // A button loses the focus when it is disabled or the
-                // toolbar is hidden; keep the focus on the board.
-                if (document.activeElement === b) {
-                    self.div.focus();
-                }
-            });
-            inner.appendChild(b);
-            return b;
-        }
-        this.buttons = {
-            first: button('first', icon('first'), 'Back to the start (Home)', Board.prototype.first),
-            prev: button('prev', icon('prev'), 'Back one move (Left)', Board.prototype.undo)
-        };
-        if (this.hasFrames) {
-            this.counter = document.createElement('span');
-            this.counter.className = 'hexboard-counter';
-            inner.appendChild(this.counter);
-        }
-        this.buttons.next = button('next', icon('next'), 'Forward one move (Right)', Board.prototype.redo);
-        this.buttons.last = button('last', icon('last'), 'Forward to the end (End)', Board.prototype.last);
-        if (!this.noplay) {
-            this.buttons.color = button('color', '', 'Switch whose turn it is', Board.prototype.switchColor);
-            if (this.hasFrames) {
-                this.buttons.main = button('main', icon('main'), 'Back to the main line', Board.prototype.mainLine);
-            }
-        }
-        // Put the toolbar between the board and the comments, if any.
-        this.div.insertBefore(bar, this.div.querySelector('.hexboard-comments'));
-        this.toolbar = bar;
-        this.toolbarInner = inner;
-        this.updateToolbar();
-    };
-
-    // Called on each move or navigation. Whether the toolbar is
-    // visible is decided by the event handlers below.
-    Board.prototype.showToolbar = function () {
-        if (!this.toolbar) {
-            this.makeToolbar();
-        }
-        this.positionToolbar();
-    };
-
-    Board.prototype.setToolbarVisible = function (visible) {
-        var bar = this.toolbar;
-        if (this.fixed) {
-            return;
-        }
-        bar.className = bar.className.replace(/ hexboard-toolbar-hidden/g, '') +
-            (visible ? '' : ' hexboard-toolbar-hidden');
-    };
-
-    // Center the toolbar under the bottom row of the board. If that
-    // would make it stick out on the left or right of the board, move
-    // it so it doesn't, if possible; otherwise, align it on the left.
-    Board.prototype.positionToolbar = function () {
-        var inner = this.toolbarInner;
-        var svgRect = this.svg.getBoundingClientRect();
-        var ctm = this.svg.getScreenCTM();
-        var width = inner.getBoundingClientRect().width;
-        var row, col, idx, lo, hi, x, offset;
-        if (!ctm) {
-            return;
-        }
-        // Find the bottom row containing visible cells.
-        for (row = this.rows - 1; row >= 0; row--) {
-            lo = -1;
-            hi = -1;
-            for (col = 0; col < this.cols; col++) {
-                idx = row * this.cols + col;
-                if (this.cells[idx] !== INVISIBLE) {
-                    if (lo < 0) {
-                        lo = idx;
-                    }
-                    hi = idx;
-                }
-            }
-            if (lo >= 0) {
-                break;
-            }
-        }
-        if (lo < 0) {
-            return;
-        }
-        // Its center, in pixels from the left of the board.
-        x = (this.center(lo).x + this.center(hi).x) / 2;
-        x = x * ctm.a + ctm.e - svgRect.left;
-        offset = Math.min(x - width / 2, svgRect.width - width);
-        offset = Math.max(offset, 0);
-        // Position relative to the board, not the toolbar's container.
-        offset += svgRect.left - this.toolbar.getBoundingClientRect().left;
-        inner.style.marginLeft = Math.round(offset) + 'px';
-    };
-
-    Board.prototype.updateToolbar = function () {
-        if (!this.toolbar) {
-            return;
-        }
-        var b = this.buttons;
-        b.first.disabled = this.current === 0;
-        b.prev.disabled = this.current === 0;
-        b.next.disabled = this.current === this.end();
-        b.last.disabled = this.current === this.end();
-        if (b.color) {
-            b.color.innerHTML = stoneIcon(this.toMove);
-            b.color.title = (this.toMove === RED ? 'Red' : 'Blue') +
-                ' to move. Click to switch (c).';
-        }
-        if (b.main) {
-            b.main.disabled = this.moves.length === 0;
-        }
-        if (this.counter) {
-            this.counter.textContent = this.current + '/' + this.end();
-        }
-    };
-
-    // ----------------------------------------------------------------------
-    // Hovering.
-
-    Board.prototype.showHover = function (idx, shift) {
-        if (idx === this.hoverIdx && shift === this.hoverShift) {
-            return;
-        }
-        this.clearHover();
-        if (!this.playable(idx)) {
-            return;
-        }
-        this.hoverIdx = idx;
-        this.hoverShift = shift;
-        var color = shift ? other(this.toMove) : this.toMove;
-        var p = this.center(idx);
-        var g = svgElement('g', {'class': 'hexboard-hover', 'pointer-events': 'none'});
-        g.appendChild(drawGhost(p.x, p.y, color));
-        this.svg.style.cursor = 'pointer';
-        this.svg.appendChild(g);
-        this.hoverLayer = g;
-    };
-
-    // Redraw the hover marker, e.g., after using the keyboard.
-    Board.prototype.refreshHover = function () {
-        var idx = this.hoverIdx;
-        if (idx >= 0) {
-            this.clearHover();
-            this.showHover(idx, this.hoverShift);
-        }
-    };
-
-    Board.prototype.clearHover = function () {
-        if (this.hoverLayer) {
-            this.svg.removeChild(this.hoverLayer);
-            this.hoverLayer = null;
-        }
-        this.svg.style.cursor = '';
-        this.hoverIdx = -1;
-    };
-
-    // ----------------------------------------------------------------------
-    // Event handling. We use a single set of event listeners for the
-    // whole page, and only create a Board object when the user first
-    // interacts with a board. Pages can contain hundreds of boards.
-
-    function boardOf(target) {
-        var div = target && target.closest ? target.closest('div.hexboard[data-hexboard]') : null;
-        if (!div) {
-            return null;
-        }
-        if (!div.hexboard) {
-            div.hexboard = new Board(div);
-        }
-        return div.hexboard;
-    }
-
-    // Only events on the SVG itself count, not on the toolbar.
-    function svgEvent(event) {
-        return event.target && event.target.closest && event.target.closest('svg') &&
-            !event.target.closest('.hexboard-toolbar');
-    }
-
-    var hovered = null;  // the board with a hover marker, if any
-
-    // ----------------------------------------------------------------------
-    // Which board's toolbar is visible (see the comment at the top).
-
-    var shown = null;     // the board whose toolbar is visible, if any
-    var mouseDiv = null;  // the board container the mouse is in, if any
-    var mouseTimer = null;
-
-    function setShown(board) {
-        clearTimeout(mouseTimer);
-        if (board && board.fixed) {
-            board = null;  // always visible
-        }
-        if (board === shown) {
-            return;
-        }
-        if (shown) {
-            shown.setToolbarVisible(false);
-        }
-        shown = board;
-        if (shown) {
-            shown.setToolbarVisible(true);
-        }
-    }
-
-    // Show the toolbar of the board under the mouse, if it has one.
-    function showMouseBoard() {
-        var board = mouseDiv && mouseDiv.hexboard;
-        setShown(board && board.toolbar ? board : null);
-    }
-
-    // Keep track of which board the mouse is over (including its
-    // toolbar). When it changes, show the toolbar of the new board,
-    // if any, after a delay.
-    function trackMouse(target) {
-        var div = target && target.closest ? target.closest('div.hexboard[data-hexboard]') : null;
-        if (div === mouseDiv) {
-            return;
-        }
-        mouseDiv = div;
-        clearTimeout(mouseTimer);
-        if (div && shown && div === shown.div) {
-            return;
-        }
-        mouseTimer = setTimeout(showMouseBoard, div ? SHOW_DELAY : HIDE_DELAY);
-    }
-
-    function onMouseMove(event) {
-        trackMouse(event.target);
-        var board = svgEvent(event) ? boardOf(event.target) : null;
-        if (hovered && hovered !== board) {
-            hovered.clearHover();
-            hovered = null;
-        }
-        if (board) {
-            board.showHover(board.cellAt(event), event.shiftKey);
-            hovered = board;
-        }
-    }
-
-    function onMouseOut(event) {
-        if (!event.relatedTarget) {
-            trackMouse(null);
-            if (hovered) {
-                hovered.clearHover();
-                hovered = null;
-            }
-        }
-    }
-
-    function onClick(event) {
-        if (event.button !== 0 || !svgEvent(event)) {
-            return;
-        }
-        var board = boardOf(event.target);
-        if (!board) {
-            return;
-        }
-        board.div.focus();
-        mouseDiv = board.div;
-        var idx = board.cellAt(event);
-        if (board.playable(idx)) {
-            event.preventDefault();
-            board.clearHover();
-            board.play(idx, event.shiftKey);
-        }
-        showMouseBoard();
-    }
-
-    // Avoid selecting text when clicking quickly on a board.
-    function onMouseDown(event) {
-        if (event.detail > 1 && svgEvent(event) && boardOf(event.target)) {
-            event.preventDefault();
-        }
-    }
-
-    var KEYS = {
-        'ArrowLeft': Board.prototype.undo,
-        'Left': Board.prototype.undo,      // older browsers
-        'ArrowRight': Board.prototype.redo,
-        'Right': Board.prototype.redo,
-        'Home': Board.prototype.first,
-        'End': Board.prototype.last,
-        'c': function () { this.setColor(other(this.toMove)); },
-        'C': function () { this.setColor(other(this.toMove)); },
-        'r': function () { this.setColor(RED); },
-        'R': function () { this.setColor(RED); },
-        'b': function () { this.setColor(BLUE); },
-        'B': function () { this.setColor(BLUE); }
-    };
-
-    // Keyboard shortcuts. They are only used while a board (or one of
-    // its toolbar buttons) has the focus, i.e., after the user has
-    // clicked on a board, and until they click elsewhere. They act on
-    // the board under the mouse, if any, and otherwise on the board
-    // with the focus. A key that changes a board moves the focus to
-    // that board.
-    function onKeyDown(event) {
-        var fn, key, board, before;
-        var el = document.activeElement;
-        var div = el && el.closest ? el.closest('div.hexboard[data-hexboard]') : null;
-        if (event.key === 'Escape' || event.key === 'Esc') {
-            // Hide the toolbar (until the mouse leaves the board and
-            // comes back).
-            setShown(null);
-            return;
-        }
-        if (!div || !div.hexboard) {
-            return;
-        }
-        if (event.altKey) {
-            return;
-        } else if (event.ctrlKey || event.metaKey) {
-            // Ctrl (or Cmd on a Mac): Ctrl-Z goes back one move,
-            // Ctrl-Y and Ctrl-Shift-Z go forward one move.
-            key = (event.key || '').toLowerCase();
-            if (key === 'z') {
-                fn = event.shiftKey ? Board.prototype.redo : Board.prototype.undo;
-            } else if (key === 'y') {
-                fn = Board.prototype.redo;
-            }
-        } else if (!event.shiftKey) {
-            fn = KEYS[event.key];
-        }
-        if (!fn) {
-            return;
-        }
-        event.preventDefault();
-        board = mouseDiv ? boardOf(mouseDiv) : div.hexboard;
-        before = board.state();
-        fn.call(board);
-        if (board.div !== div && board.state() !== before) {
-            board.div.focus({preventScroll: true});
-        }
-        // Show the toolbar of this board if the mouse is over it.
-        setShown(board.div === mouseDiv && board.toolbar ? board : null);
-    }
-
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseout', onMouseOut);
-    document.addEventListener('click', onClick);
-    document.addEventListener('mousedown', onMouseDown);
-
-    // Diagrams with a predefined move sequence show their toolbar from
-    // the start.
-    function initFrames() {
-        var divs = document.querySelectorAll('div.hexboard-frames[data-hexboard]');
-        var i;
-        for (i = 0; i < divs.length; i++) {
-            boardOf(divs[i]).showToolbar();
-        }
-    }
-
-    // ----------------------------------------------------------------------
-    // Links. The templates {{cell}} and {{frame}} produce links of
-    // the form
-    //
-    //   <span class="hexboard-ref" data-cells="a3 a4" data-board="...">a3/a4</span>
-    //   <span class="hexboard-ref" data-frame="12" data-board="...">move 12</span>
-    //
-    // where data-board is "above" (the default, also if empty),
-    // "below", or the name of a board (its "name" attribute). A cell
-    // link highlights its cells while the mouse is over it; clicking
-    // it scrolls the board into view, if necessary, and highlights
-    // the cells for a moment (which is what touch screens get). A
-    // frame link goes to the given frame ("first", "last", or a
-    // number) of a diagram with a predefined move sequence. Links that
-    // refer to no suitable board are shown as plain text.
-    //
-    // The templates are wiki pages, Template:Cell and Template:Frame:
-    //
-    //   <span class="hexboard-ref" data-cells="{{{1}}}" data-board="{{{board|}}}">{{{2|{{{1}}}}}}</span>
-    //   <span class="hexboard-ref" data-frame="{{{1}}}" data-board="{{{board|}}}">{{{2|{{{1}}}}}}</span>
-
-    var HIGHLIGHT_FILL = '#ffc21a';
-    var HIGHLIGHT_OPACITY = 0.75;  // lets the shading show through a little
-    var HIGHLIGHT_STROKE = 'black';
-    var HIGHLIGHT_WIDTH = 10;
-    var HIGHLIGHT_TIME = 2500;     // after a click, in milliseconds
-
-    // Is the element inside a frame's comment that does not contain
-    // the link? Boards in other comments are skipped when looking for
-    // the board above or below a link.
-    function inOtherComment(el, link) {
-        var comment = el.parentNode && el.parentNode.closest ? el.parentNode.closest('.hexboard-comment') : null;
-        return comment !== null && !comment.contains(link);
-    }
-
-    // Find the board a link refers to: the nearest suitable board
-    // above (or below) the link, or, for a name, the nearest board
-    // with that name above the link, or else the first one below it.
-    function refBoard(link) {
-        var where = link.getAttribute('data-board') || 'above';
-        var frame = link.hasAttribute('data-frame');
-        var divs = document.querySelectorAll('div.hexboard[data-hexboard]');
-        var above = null, below = null;
-        var i, div, name;
-        for (i = 0; i < divs.length; i++) {
-            div = divs[i];
-            if (where === 'above' || where === 'below') {
-                if (inOtherComment(div, link)) {
-                    continue;
-                }
-            } else {
-                name = div.getAttribute('data-name');
-                if (name !== where) {
-                    continue;
-                }
-            }
-            if (frame && div.className.indexOf('hexboard-frames') < 0) {
-                continue;
-            }
-            if (div.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING) {
-                above = div;
-            } else if (!below) {
-                below = div;
-            }
-        }
-        div = where === 'below' ? below : where === 'above' ? above : above || below;
-        return div ? boardOf(div) : null;
-    }
-
-    // The column number of a column name: a..z, aa..zz, aaa..zzz, and
-    // so on, as hex_col_from_string() in hexboard.php.
-    function colFromString(s) {
-        var acc = -1;
-        var i;
-        for (i = 0; i < s.length; i++) {
-            acc = (acc + 1) * 26 + s.charCodeAt(i) - 97;
-        }
-        return acc;
-    }
-
-    // Return the cell indices of a cell link, skipping cells that are
-    // not on the board.
-    function refCells(board, link) {
-        var names = (link.getAttribute('data-cells') || '').split(/[\s,]+/);
-        var result = [];
-        var i, m, col, row, idx;
-        for (i = 0; i < names.length; i++) {
-            m = /^([a-z]+)([0-9]+)$/.exec(names[i]);
-            if (!m) {
-                continue;
-            }
-            col = colFromString(m[1]);
-            row = Number(m[2]) - 1;
-            if (col < board.cols && row >= 0 && row < board.rows) {
-                idx = row * board.cols + col;
-                if (board.cells[idx] !== INVISIBLE) {
-                    result.push(idx);
-                }
-            }
-        }
-        return result;
-    }
-
-    function hexPath(p) {
-        return 'M' + p.x + ',' + (p.y + 82) + ' l71,-41 v-82 l-71,-41 l-71,41 v82 z';
-    }
-
-    // The current highlight: {link, board, under, over, timer}, or null.
-    // The fill is drawn under the stones, and the outline on top.
-    var highlight = null;
-    var mouseLink = null;  // the link the mouse is over, if any
-
-    function showHighlight(link) {
-        if (highlight && highlight.link === link) {
-            return true;
-        }
-        clearHighlight();
-        var board = refBoard(link);
-        var cells = board ? refCells(board, link) : [];
-        if (cells.length === 0) {
-            return false;
-        }
-        var under = svgElement('g', {'class': 'hexboard-highlight', 'pointer-events': 'none'});
-        var over = svgElement('g', {'class': 'hexboard-highlight', 'pointer-events': 'none'});
-        var i, d;
-        for (i = 0; i < cells.length; i++) {
-            d = hexPath(board.center(cells[i]));
-            under.appendChild(svgElement('path', {
-                'd': d, 'fill': HIGHLIGHT_FILL, 'fill-opacity': HIGHLIGHT_OPACITY
-            }));
-            over.appendChild(svgElement('path', {
-                'd': d, 'fill': 'none', 'stroke': HIGHLIGHT_STROKE,
-                'stroke-width': HIGHLIGHT_WIDTH, 'stroke-linejoin': 'round'
-            }));
-        }
-        board.svg.insertBefore(under, board.pieces);
-        board.svg.appendChild(over);
-        highlight = {link: link, board: board, under: under, over: over, timer: null};
-        return true;
-    }
-
-    function clearHighlight() {
-        if (highlight) {
-            clearTimeout(highlight.timer);
-            highlight.under.parentNode.removeChild(highlight.under);
-            highlight.over.parentNode.removeChild(highlight.over);
-            highlight = null;
-        }
-    }
-
-    function refOf(target) {
-        return target && target.closest ? target.closest('.hexboard-ref') : null;
-    }
-
-    // Scroll the board into view, unless it is fully visible.
-    function reveal(board) {
-        var r = board.div.getBoundingClientRect();
-        if (r.top < 0 || r.bottom > (window.innerHeight || document.documentElement.clientHeight)) {
-            board.div.scrollIntoView({behavior: 'smooth', block: 'center'});
-        }
-    }
-
-    document.addEventListener('mouseover', function (event) {
-        var link = refOf(event.target);
-        mouseLink = link;
-        if (link && link.hasAttribute('data-cells')) {
-            showHighlight(link);
-        }
-    });
-
-    document.addEventListener('mouseout', function (event) {
-        var link = refOf(event.target);
-        if (!link || link.contains(event.relatedTarget)) {
-            return;
-        }
-        mouseLink = null;
-        if (highlight && highlight.link === link && !highlight.timer) {
-            clearHighlight();
-        }
-    });
-
-    document.addEventListener('click', function (event) {
-        var link = refOf(event.target);
-        var board, k;
-        if (!link || event.button !== 0) {
-            return;
-        }
-        if (link.hasAttribute('data-cells')) {
-            if (showHighlight(link)) {
-                reveal(highlight.board);
-                clearTimeout(highlight.timer);
-                highlight.timer = setTimeout(function () {
-                    // Keep the highlight while the mouse is over the link.
-                    if (highlight && highlight.link === mouseLink) {
-                        highlight.timer = null;
-                    } else {
-                        clearHighlight();
-                    }
-                }, HIGHLIGHT_TIME);
-            }
-        } else if (link.hasAttribute('data-frame')) {
-            board = refBoard(link);
-            if (board) {
-                k = link.getAttribute('data-frame').trim();
-                k = k === 'first' ? 0 : k === 'last' ? board.frames.length - 1 : Number(k);
-                if (!isNaN(k)) {
-                    board.goFrame(k);
-                    reveal(board);
-                }
-            }
-        }
-    });
-
-    // Show links that refer to no suitable board as plain text.
-    function initRefs() {
-        var links = document.querySelectorAll('.hexboard-ref');
-        var i, link, board, ok;
-        for (i = 0; i < links.length; i++) {
-            link = links[i];
-            board = refBoard(link);
-            ok = board && (link.hasAttribute('data-frame') || refCells(board, link).length > 0);
-            if (!ok && link.className.indexOf('hexboard-ref-none') < 0) {
-                link.className += ' hexboard-ref-none';
-            }
-        }
-    }
-
-    function init() {
-        initFrames();
-        initRefs();
-    }
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
-
-    // For testing: check links added after the page has loaded.
-    window.hexboardInitRefs = initRefs;
-
-    // For pages that add boards after loading, such as the preview of
-    // the diagram editor (board_gui.html): set up the boards and links.
-    window.hexboardInit = init;
-
-    // For testing: redraw a board from its data, without playing.
-    window.hexboardRedraw = function (div) {
-        var board = boardOf(div.querySelector('svg'));
-        if (board) {
-            board.redraw();
-        }
-    };
+    load(0);
 }());
 </script>
 </body>

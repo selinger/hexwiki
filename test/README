@@ -54,6 +54,4 @@ gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
     it writes for a diagram must render the same as the original.
     Also tests turning, reflecting, and resizing diagrams and groups
     of cells (selections), and editing frames (with frames.json).
-    Also checks that the editor's copies of hexboard.js and
-    hexboard.css are current (see ../tools/embed_gui.js).
     Uses gui_ref.php. Requires php and node.

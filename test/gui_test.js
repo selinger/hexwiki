@@ -57,13 +57,6 @@ function stripComments(s) {
     return s.slice(0, i) + s.slice(j - '</div>'.length);
 }
 
-// The editor's copies of hexboard.js and hexboard.css must be current.
-try {
-    execFileSync('node', [path.join(__dirname, '..', 'tools', 'embed_gui.js'), '--check'], { stdio: 'inherit' });
-} catch (e) {
-    console.log('FAILED: board_gui.html is out of date');
-}
-
 const all = JSON.parse(fs.readFileSync(diagramsJson, 'utf8'));
 const diagrams = all;
 const nframes = all.filter(d => d.args.moves !== undefined || /<frame\b/.test(d.input || '')).length;
