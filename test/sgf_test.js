@@ -25,7 +25,7 @@ const cases = [
  )`, {markup: `<hexboard size="7x7">
 <frame>Example game</frame>
 <frame move="R 1:c5">This opening is too strong. White will definitely swap it.</frame>
-<frame move="swap"/>
+<frame move="S:swap"/>
 <frame move="R c4"/>
 <frame move="B c5"/>
 <frame move="R a6"/>
@@ -58,6 +58,11 @@ comment only</frame>
 <frame/>
 <frame move="B 1:b2"/>
 </hexboard>`, warnings: ['Not a move: B[z9]']}],
+    ['position only', '(;FF[4]GM[11]SZ[5]AB[a1][b2]AW[c3]PL[W])', {markup:
+        '<hexboard size="5x5" contents="R a1 b2 B c3" tomove="blue"/>', warnings: []}],
+    ['position with a comment', '(;FF[4]GM[11]SZ[5]AB[a1]C[Hi])', {markup: `<hexboard size="5x5">
+<frame contents="R a1">Hi</frame>
+</hexboard>`, warnings: []}],
     ['not Hex', '(;GM[1]SZ[19];B[aa])', 'This SGF file is not for Hex (GM[1], where Hex is 11).'],
     ['unterminated', '(;GM[11]SZ[5];B[a1', 'Not a valid SGF file: unterminated value at position 18'],
     ['too large', '(;GM[11]SZ[30];B[a1])', 'The board is larger than 26x26.'],

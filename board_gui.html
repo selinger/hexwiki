@@ -488,7 +488,12 @@ page.</p>
 <button class="close" title="Close (Esc)" aria-label="Close">×</button>
 <h2>Import a diagram</h2>
 <p>Paste a <code>&lt;hexboard&gt;</code> or an old <code>&lt;hex&gt;</code> diagram, a whole wiki page
-with several, or a game record in SGF (as saved by HexGui or HexWorld); or open or drop a file.</p>
+with several, or a game record in SGF (as saved by HexGui or HexWorld).</p>
+<div class="bar">
+<button id="import-open" title="Read a file into the box below: an SGF game record, or a saved wiki page; or drop a file here">Open file…</button>
+<span class="hint">or paste here:</span>
+<input type="file" id="import-file" accept=".sgf,.txt,.wiki,text/plain" hidden>
+</div>
 <textarea id="input" rows="12" spellcheck="false"
   title="A diagram to edit: the markup of a <hexboard> or <hex> tag, a whole wiki page with several, or an SGF game record"></textarea>
 <div class="bar">
@@ -498,8 +503,6 @@ with several, or a game record in SGF (as saved by HexGui or HexWorld); or open 
 <div class="bar">
 <button id="import-ok" title="Edit this diagram, in place of the one in the editor (Ctrl+Enter)">Import</button>
 <button id="import-cancel" title="Keep the diagram in the editor (Esc)">Cancel</button>
-<button id="import-open" title="Read a file: an SGF game record, or a saved wiki page">Open file…</button>
-<input type="file" id="import-file" accept=".sgf,.txt,.wiki,text/plain" hidden>
 </div>
 </dialog>
 
@@ -3769,7 +3772,9 @@ var HexDiagram = (function () {
                     f.move = colors[who] + ' ' + (numbered ? '' : '1:') + c;
                     numbered = true;
                 } else if (v === 'swap-pieces' || v === 'swap') {
-                    f.move = 'swap';
+                    // Labelled S, as in HexGui and HexWorld; the moves
+                    // after it go on counting.
+                    f.move = numbered ? 'S:swap' : 'swap';
                     if (rows !== cols) {
                         warnings.push('Swapping pieces needs a square board');
                     }
@@ -3838,6 +3843,15 @@ var HexDiagram = (function () {
         }
         if (Object.keys(ignored).length) {
             warnings.push('Left out: ' + Object.keys(ignored).sort().join(', '));
+        }
+        // A position without moves or comments needs no frames.
+        if (frames.length === 1 && !frames[0].text.length) {
+            return {
+                markup: '<hexboard size="' + rows + 'x' + cols + '"' +
+                    (frames[0].contents ? ' contents="' + frames[0].contents + '"' : '') +
+                    (frames[0].tomove ? ' tomove="' + frames[0].tomove + '"' : '') + '/>',
+                warnings: warnings
+            };
         }
         return {
             markup: '<hexboard size="' + rows + 'x' + cols + '">\n' + frames.map(function (f) {
@@ -5387,16 +5401,16 @@ if (typeof module !== 'undefined') {
     // read it as an SGF game record.
     var sgf = null;            // {markup, warnings} of an SGF game record
     function readInput() {
-        var choose = $('choose');
+        var choose = $('choose'), steps;
         sgf = null;
         if (H.isSgf(input.value)) {
             tags = [];
             choose.hidden = true;
             try {
                 sgf = H.sgfToMarkup(input.value);
-                $('import-status').textContent = 'An SGF game record: ' +
-                    (H.findTags(sgf.markup)[0].input.match(/<frame/g).length - 1) + ' steps after the start' +
-                    (sgf.warnings.length ? '. ' + sgf.warnings.join('; ') + '.' : '');
+                steps = (H.findTags(sgf.markup)[0].input.match(/<frame/g) || ['']).length - 1;
+                $('import-status').textContent = 'An SGF game record: ' + (steps ? steps + ' steps after the start' :
+                    'a position') + (sgf.warnings.length ? '. ' + sgf.warnings.join('; ') + '.' : '');
             } catch (e) {
                 $('import-status').textContent = e.message;
             }
