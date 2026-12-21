@@ -25,7 +25,7 @@ const cases = [
  )`, {markup: `<hexboard size="7x7">
 <frame>Example game</frame>
 <frame move="R 1:c5">This opening is too strong. White will definitely swap it.</frame>
-<frame move="S:swap"/>
+<frame move="swap"/>
 <frame move="R c4"/>
 <frame move="B c5"/>
 <frame move="R a6"/>
@@ -43,14 +43,11 @@ const cases = [
     ['setup, escapes, special moves', `(;FF[4]GM[11]SZ[6:7]AB[a1][b2]AW[c3]PL[W]C[A puzzle\\: Blue <b>to</b> move.\\
 Same line.
 Next line.]
-;W[d4];B[swap-sides];C[comment only];W[e5]LB[a1:x];B[pass];W[resign])`, {markup: `<hexboard size="7x6">
+;W[d4];C[comment only];B[e5]LB[a1:x];B[pass];W[resign])`, {markup: `<hexboard size="7x6">
 <frame contents="R a1 b2 B c3" tomove="blue">A puzzle: Blue &lt;b>to&lt;/b> move.Same line.
 Next line.</frame>
-<frame move="B 1:d4"/>
-<frame>Red swaps sides.
-
-comment only</frame>
-<frame move="B e5"/>
+<frame move="B 1:d4">comment only</frame>
+<frame move="R e5"/>
 <frame>Red passes.</frame>
 <frame>Blue resigns.</frame>
 </hexboard>`, warnings: ['Left out: LB']}],
@@ -66,7 +63,7 @@ comment only</frame>
     ['swap-sides', '(;FF[4]GM[11]SZ[5];B[c3];W[swap-sides];W[b2])', {markup: `<hexboard size="5x5">
 <frame/>
 <frame move="R 1:c3"/>
-<frame contents="R S:c3">Blue swaps sides.</frame>
+<frame move="swap-sides">Blue swaps sides.</frame>
 <frame move="B b2"/>
 </hexboard>`, warnings: []}],
     ['two games', '(;GM[11]SZ[4]PB[Ann]PW[Bob];B[a1])(;GM[11]SZ[3]GN[Second];B[b2];W[swap-pieces])', {markup: `<hexboard size="4x4">
@@ -85,7 +82,7 @@ let failed = 0;
     const sgf = '(;GM[11]SZ[4]PB[Ann]PW[Bob];B[a1])(;GM[11]SZ[3]GN[Second];B[b2];W[swap-pieces])';
     const games = JSON.stringify(H.sgfGames(sgf));
     const second = H.sgfToMarkup(sgf, 1);
-    const want = '<hexboard size="3x3">\n<frame/>\n<frame move="R 1:b2"/>\n<frame move="S:swap"/>\n</hexboard>';
+    const want = '<hexboard size="3x3">\n<frame/>\n<frame move="R 1:b2"/>\n<frame move="swap"/>\n</hexboard>';
     if (games !== JSON.stringify(['Game 1: Ann vs. Bob, 1 move', 'Game 2: Second, 2 moves']) ||
         second.markup !== want || second.warnings.length) {
         failed++;

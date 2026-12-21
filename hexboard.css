@@ -1,5 +1,6 @@
-/* Styles for the toolbar that hexboard.js adds to a board once the
-   user has played in it. */
+/* Styles for the toolbar that hexboard.js adds to a board once there
+   is something to step through: a predefined move sequence, or moves
+   the user played. */
 
 .hexboard-toolbar {
     position: absolute;     /* float over the page, below the board */
@@ -56,8 +57,8 @@
     vertical-align: middle;
 }
 
-/* A board with a predefined move sequence always shows its toolbar,
-   which takes up room on the page. */
+/* A fixed toolbar (see "controls" in hexboard.php) is always visible,
+   and takes up room on the page. */
 .hexboard-toolbar-fixed {
     position: static;
     width: auto;

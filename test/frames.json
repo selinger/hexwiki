@@ -72,5 +72,33 @@
   "args": {
    "size": "2x2"
   }
+ },
+ {
+  "page": "Swap sides (short form)",
+  "tag": "hexboard",
+  "input": "",
+  "args": {
+   "size": "4x5",
+   "moves": "1:c2 swap-sides b3 d1"
+  }
+ },
+ {
+  "page": "Fixed controls without comments",
+  "tag": "hexboard",
+  "input": "",
+  "args": {
+   "size": "3x3",
+   "controls": "fixed",
+   "moves": "R b2 a3 c1"
+  }
+ },
+ {
+  "page": "Dynamic controls with comments",
+  "tag": "hexboard",
+  "input": "\n<frame>Empty board.</frame>\n<frame move=\"1:b2\">Red plays the centre.</frame>\n<frame move=\"swap-pieces\">Blue swaps.</frame>\n<frame move=\"a3\"/>\n",
+  "args": {
+   "size": "3x3",
+   "controls": "dynamic"
+  }
  }
 ]

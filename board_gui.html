@@ -465,6 +465,9 @@ page.</p>
 <button data-float="inline" title="Within a line of text"><svg class="icon wide" viewBox="0 0 28 20"><path d="M2 2.5h24M2 12.5h8M18 12.5h8M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="11" y="7" width="6" height="6" fill="#333"/></svg></button>
 </span></div>
 <div class="line"><label title="Whether readers can play on the board"><input type="checkbox" id="play"> playable</label></div>
+<div class="line"><label title="The buttons below the board, for stepping through the frames or the moves readers played: fixed, taking up room on the page, or dynamic, floating over the page while the mouse is over the board (always fixed on touch screens). Auto makes them fixed if a frame has a comment."><span class="name">Controls</span> <select id="controls">
+<option value="">auto</option><option value="fixed">fixed</option><option value="dynamic">dynamic</option>
+</select></label></div>
 <div class="line"><label title="A name for the board, for links to its cells and frames from elsewhere on the page"><span class="name">Name</span> <input id="name" size="14"></label></div>
 </section>
 
@@ -924,6 +927,7 @@ var HexDiagram = (function () {
         this.play = true;
         this.tomove = null;
         this.name = null;
+        this.controls = null;  // 'fixed', 'dynamic', or null (automatic)
         // Attributes and body text that the editor does not handle,
         // kept as they are.
         this.extra = {};
@@ -1148,12 +1152,19 @@ var HexDiagram = (function () {
             }
         }
 
+        s = args.controls !== undefined ? String(args.controls).trim() : '';
+        if (s === 'fixed' || s === 'dynamic') {
+            d.controls = s;
+        } else if (s !== '') {
+            log.push('Unknown value for controls: ' + s);
+        }
+
         parseFrames(input, args, d, log);
 
         // Keep what the editor does not handle.
         for (a in args) {
             if (args.hasOwnProperty(a) && ['size', 'visible', 'edges', 'coords', 'contents',
-                    'float', 'play', 'tomove', 'name', 'moves', 'frame'].indexOf(a) < 0) {
+                    'float', 'play', 'tomove', 'name', 'controls', 'moves', 'frame'].indexOf(a) < 0) {
                 d.extra[a] = String(args[a]);
             }
         }
@@ -1483,6 +1494,32 @@ var HexDiagram = (function () {
                 }
             } else if (st.counter !== null) {
                 label = st.counter;
+            }
+            if (cells === 'swap-pieces') {
+                cells = 'swap';
+            }
+            // With automatic numbering, a swapped stone is labelled S.
+            if ((cells === 'swap' || cells === 'swap-sides') && tok.indexOf(':') < 0 && st.counter !== null) {
+                label = 'S';
+            }
+            if (cells === 'swap-sides') {
+                stones = [];
+                d.visible.forEach(function (v, k) {
+                    var h = st.holdings.get(k);
+                    if (h === RED || h === BLUE) {
+                        stones.push(k);
+                    }
+                });
+                if (stones.length !== 1) {
+                    log.push('swap-sides: there must be exactly one stone on the board');
+                    return;
+                }
+                // The stone stays, and so does the color to move.
+                if (label !== '') {
+                    st.labels.set(stones[0], label);
+                }
+                st.pending = null;
+                return;
             }
             if (cells === 'swap') {
                 stones = [];
@@ -2001,8 +2038,20 @@ var HexDiagram = (function () {
         return '{"rows":' + d.rows + ',"cols":' + d.cols + ',"x0":' + this.x0 + ',"y0":' + this.y0 +
             ',"cells":"' + cells + '","labels":{' + labels.join(',') + '},"tomove":"' +
             (d.toMove() === BLUE ? 'b' : 'r') + '"' + (d.play ? '' : ',"noplay":true') +
+            (fixedControls(d) ? ',"fixed":true' : '') +
             (d.frames ? ',"frames":[' + this.framesData().join(',') + '],"frame":' + initialFrame(d) : '') + '}';
     };
+
+    // Board::fixed_controls(): whether the buttons below the board take
+    // up room on the page.
+    function fixedControls(d) {
+        if (d.controls !== null) {
+            return d.controls === 'fixed';
+        }
+        return !!d.frames && d.frames.list.some(function (f) {
+            return f.comment !== null;
+        });
+    }
 
     // The frames for play_data(): the first position, and then the
     // changes from each frame to the next.
@@ -2882,7 +2931,23 @@ var HexDiagram = (function () {
                 if (diff.stones.length === 1 && diff.shades.length === 0) {
                     c = diff.stones[0];
                     X = holdingOf(pos, c);
+                    // Swapping sides: the only stone stays, labelled S.
+                    if (X !== BLANK && holdingOf(prev, c) === X && labelOf(pos, c) === 'S') {
+                        cands.push({move: 'swap-sides'});
+                        cands.push({move: 'S:swap-sides'});
+                    }
                     label = moveLabel(pos.labels.get(c), st);
+                    // Swapping pieces with the stone on the long
+                    // diagonal: it stays, and changes color.
+                    if (X !== BLANK && holdingOf(prev, c) !== BLANK && holdingOf(prev, c) !== X &&
+                            d.rows === d.cols && key(unkey(c).y, unkey(c).x) === c) {
+                        if (labelOf(pos, c) === 'S') {
+                            cands.push({move: 'swap'});
+                        }
+                        if (label !== null) {
+                            cands.push({move: label + 'swap'});
+                        }
+                    }
                     if (X !== BLANK && holdingOf(prev, c) !== X && label !== null) {
                         // Without a color, the move would rely on a guess.
                         if (X === st.next && !st.guessed) {
@@ -2898,6 +2963,10 @@ var HexDiagram = (function () {
                         if (holdingOf(prev, p) !== BLANK && holdingOf(pos, p) === BLANK &&
                                 key(unkey(p).y, unkey(p).x) === q && holdingOf(pos, q) !== BLANK) {
                             label = moveLabel(pos.labels.get(q), st);
+                            // With numbering, a swap is labelled S.
+                            if (labelOf(pos, q) === 'S') {
+                                cands.push({move: 'swap'});
+                            }
                             if (label !== null) {
                                 cands.push({move: label + 'swap'});
                             }
@@ -3051,6 +3120,9 @@ var HexDiagram = (function () {
         if (d.name !== null) {
             attrs.push(attr('name', d.name));
         }
+        if (d.controls !== null) {
+            attrs.push(attr('controls', d.controls));
+        }
         if (frames && frames.moves !== null) {
             attrs.push(attr('moves', frames.moves));
         }
@@ -3082,6 +3154,7 @@ var HexDiagram = (function () {
         c.play = d.play;
         c.tomove = d.tomove;
         c.name = d.name;
+        c.controls = d.controls;
         c.extra = Object.assign({}, d.extra);
         c.body = d.body;
         if (d.frames) {
@@ -3756,7 +3829,7 @@ var HexDiagram = (function () {
     // an SGF file, and warnings about what could not be imported.
     function sgfToMarkup(text, k) {
         var trees = parseSgf(text), line = sgfMainLine(trees[k || 0]), nodes = line.nodes, root, size, rows, cols;
-        var warnings = [], frames = [], numbered = false, stones = {};
+        var warnings = [], frames = [], numbered = false;
         var colors = {B: 'R', W: 'B'}, names = {B: 'Red', W: 'Blue'};
         var ignored = {}, known = ['AP', 'FF', 'GM', 'SZ', 'CA', 'B', 'W', 'AB', 'AW', 'AE', 'PL', 'C',
             'PB', 'PW', 'RE', 'DT', 'EV', 'GC', 'SO', 'RU', 'KM', 'GN', 'PC', 'US', 'TM', 'OT', 'BR', 'WR',
@@ -3795,23 +3868,11 @@ var HexDiagram = (function () {
             var parts = [];
             [['AB', 'R'], ['AW', 'B'], ['AE', 'E']].forEach(function (p) {
                 var list = cells(node, p[0]);
-                list.forEach(function (c) {
-                    if (p[1] === 'E') {
-                        delete stones[c];
-                    } else {
-                        stones[c] = p[1];
-                    }
-                });
                 if (list.length) {
                     parts.push(p[1] + ' ' + list.join(' '));
                 }
             });
             return parts.join(' ');
-        }
-        // The only stone on the board, if there is exactly one.
-        function onlyStone() {
-            var list = Object.keys(stones);
-            return list.length === 1 ? list[0] : null;
         }
         // Text for a comment: wiki text, with whitespace other than
         // newlines made spaces, and '<' escaped, which could otherwise
@@ -3821,7 +3882,7 @@ var HexDiagram = (function () {
                 .replace(/</g, '&lt;').trim() : '';
         }
         function frameOf(node, first) {
-            var f = {move: null, contents: setup(node), tomove: null, text: []}, who, v, c, m;
+            var f = {move: null, contents: setup(node), tomove: null, text: []}, who, v, c;
             who = node.B ? 'B' : node.W ? 'W' : null;
             if (who && first) {
                 warnings.push('A move in the root node was left out');
@@ -3831,27 +3892,15 @@ var HexDiagram = (function () {
                 if (c) {
                     f.move = colors[who] + ' ' + (numbered ? '' : '1:') + c;
                     numbered = true;
-                    stones[c] = colors[who];
                 } else if (v === 'swap-pieces' || v === 'swap') {
-                    // Labelled S, as in HexGui and HexWorld; the moves
-                    // after it go on counting.
-                    f.move = numbered ? 'S:swap' : 'swap';
+                    // With numbering, a swap is labelled S, as in HexGui
+                    // and HexWorld.
+                    f.move = 'swap';
                     if (rows !== cols) {
                         warnings.push('Swapping pieces needs a square board');
                     }
-                    c = onlyStone();
-                    if (c) {
-                        m = /^([a-z])([0-9]+)$/.exec(c);
-                        stones = {};
-                        stones[String.fromCharCode(96 + parseInt(m[2], 10)) + (m[1].charCodeAt(0) - 96)] =
-                            stones[c] === 'R' ? 'B' : 'R';
-                    }
                 } else if (v === 'swap-sides') {
-                    // The stone stays, labelled S, as for swapping pieces.
-                    c = onlyStone();
-                    if (c && numbered) {
-                        f.contents = (f.contents ? f.contents + ' ' : '') + stones[c] + ' S:' + c;
-                    }
+                    f.move = 'swap-sides';
                     f.text.push(names[who] + ' swaps sides.');
                 } else if (v === 'pass') {
                     f.text.push(names[who] + ' passes.');
@@ -3940,6 +3989,7 @@ var HexDiagram = (function () {
         BLANK: BLANK,
         Diagram: Diagram,
         findTags: findTags,
+        fixedControls: fixedControls,
         isSgf: isSgf,
         sgfGames: sgfGames,
         sgfToMarkup: sgfToMarkup,
@@ -4362,6 +4412,9 @@ if (typeof module !== 'undefined') {
             b.setAttribute('aria-pressed', String(b.getAttribute('data-float') === (d.float || '')));
         });
         $('play').checked = d.play;
+        $('controls').value = d.controls || '';
+        $('controls').options[0].textContent = 'auto (' + (H.fixedControls(Object.assign({}, d, {controls: null})) ?
+            'fixed' : 'dynamic') + ')';
         if (document.activeElement !== $('name')) {
             $('name').value = d.name === null ? '' : d.name;
         }
@@ -5249,6 +5302,12 @@ if (typeof module !== 'undefined') {
             }
             // The others follow, unless given.
             H.resetFrames(d);
+        });
+    });
+    $('controls').addEventListener('change', function () {
+        var v = $('controls').value;
+        change(function (d) {
+            d.controls = v === '' ? null : v;
         });
     });
     $('play').addEventListener('change', function () {

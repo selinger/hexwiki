@@ -14,12 +14,17 @@
 // The keys act on the board under the mouse, if any, and otherwise on
 // the board used last. Clicking elsewhere turns the keys off.
 //
-// The toolbar floats below the board, over the content of the page.
-// Only the board under the mouse shows its toolbar (after a short
-// delay, so that boards passing under the mouse don't flash their
-// toolbars), and only once the board has been played in. Esc hides
-// the toolbar until the mouse leaves the board and comes back, or the
-// user clicks on the board or uses a key on it.
+// The toolbar of a "dynamic" board floats below the board, over the
+// content of the page. Only the board under the mouse shows its
+// toolbar (after a short delay, so that boards passing under the mouse
+// don't flash their toolbars), and only once there is something to
+// step through: a predefined move sequence, or moves the user played.
+// Esc hides the toolbar until the mouse leaves the board and comes
+// back, or the user clicks on the board or uses a key on it. The
+// toolbar of a "fixed" board (see "controls" in hexboard.php) is always
+// visible once it exists, and takes up room on the page; on touch
+// screens, which have no mouse to bring up a toolbar, all toolbars are
+// fixed.
 //
 // Links in the text of the page can highlight cells of a board, or go
 // to a frame of a predefined move sequence (see "Links" below).
@@ -61,6 +66,9 @@
     // leaves the board, in milliseconds.
     var SHOW_DELAY = 200;
     var HIDE_DELAY = 300;
+
+    // Whether the device has no mouse (or other pointer that can hover).
+    var NO_HOVER = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
 
     function other(color) {
         return color === RED ? BLUE : RED;
@@ -302,6 +310,7 @@
         this.x0 = data.x0;
         this.y0 = data.y0;
         this.noplay = !!data.noplay;
+        this.fixed = !!data.fixed || NO_HOVER;
         // The predefined frames, each with the full position: cells
         // (an array), labels, shading (or null if the shading never
         // changes), dot (the cell of the last move, or -1), and
@@ -605,9 +614,8 @@
         var self = this;
         var bar = document.createElement('div');
         var inner = document.createElement('span');
-        // The toolbar of a diagram with a predefined move sequence is
-        // always visible, and takes up room on the page.
-        this.fixed = this.hasFrames;
+        // A fixed toolbar is always visible, and takes up room on the
+        // page.
         bar.className = this.fixed ? 'hexboard-toolbar hexboard-toolbar-fixed' :
             'hexboard-toolbar hexboard-toolbar-hidden';
         inner.className = 'hexboard-toolbar-inner';
@@ -963,8 +971,9 @@
     document.addEventListener('click', onClick);
     document.addEventListener('mousedown', onMouseDown);
 
-    // Diagrams with a predefined move sequence show their toolbar from
-    // the start.
+    // Diagrams with a predefined move sequence have their toolbar from
+    // the start: always visible if it is fixed, and otherwise while the
+    // mouse is over the board.
     function initFrames() {
         var divs = document.querySelectorAll('div.hexboard-frames[data-hexboard]');
         var i;

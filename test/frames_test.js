@@ -56,8 +56,33 @@ var assert = require('assert');
         assert.strictEqual(a.comment, b.comment, message + ': comment of frame ' + k);
     }
 
-    // The toolbar is visible from the start.
-    assert.ok(await div.locator('.hexboard-toolbar-inner').isVisible(), 'toolbar visible');
+    // Click a toolbar button. A dynamic toolbar is visible only while
+    // the mouse is over the board, so move the mouse there first (to
+    // a corner of the board, which is not a cell).
+    async function click(name) {
+        if (!data.fixed) {
+            await div.locator('svg').first().scrollIntoViewIfNeeded();
+            var r = await div.locator('svg').first().boundingBox();
+            await page.mouse.move(r.x + 2, r.y + 2);
+            await div.locator('.hexboard-toolbar-inner').waitFor({state: 'visible'});
+        }
+        await div.locator('button.hexboard-' + name).click();
+    }
+
+    // The toolbar is there from the start: always visible if it is
+    // fixed, and otherwise when the mouse is over the board.
+    var inner = div.locator('.hexboard-toolbar-inner');
+    if (data.fixed) {
+        assert.ok(await inner.isVisible(), 'fixed toolbar visible');
+    } else {
+        assert.ok(!(await inner.isVisible()), 'dynamic toolbar hidden');
+        await div.locator('svg').first().scrollIntoViewIfNeeded();
+        var r0 = await div.locator('svg').first().boundingBox();
+        await page.mouse.move(r0.x + 2, r0.y + 2);
+        await inner.waitFor({state: 'visible', timeout: 2000});
+        await page.mouse.move(1, 1);
+        await inner.waitFor({state: 'hidden', timeout: 2000});
+    }
     assert.strictEqual(await counter(), data.frame + '/' + end, 'initial counter');
     await compareFrame(data.frame, 'initial');
 
@@ -81,9 +106,9 @@ var assert = require('assert');
     // Play a move in the middle of the sequence. The later frames
     // become unreachable, and there is no comment.
     var m = Math.floor(end / 2);
-    await div.locator('button.hexboard-first').click();
+    await click('first');
     for (k = 0; k < m; k++) {
-        await div.locator('button.hexboard-next').click();
+        await click('next');
     }
     var color = await toMove();
     await svg.scrollIntoViewIfNeeded();
@@ -110,7 +135,7 @@ var assert = require('assert');
 
     // Back to the main line: the move is gone, we are at the frame
     // where we left the main line, and the frames are reachable again.
-    await div.locator('button.hexboard-main').click();
+    await click('main');
     assert.strictEqual(await counter(), m + '/' + end, 'counter after main line');
     await compareFrame(m, 'main line');
     assert.ok(await disabled('main'), 'main line disabled again');
@@ -120,9 +145,9 @@ var assert = require('assert');
     // Going back to the main line from an earlier frame stays in that
     // frame.
     if (m >= 2) {
-        await div.locator('button.hexboard-first').click();
+        await click('first');
         for (k = 0; k < m; k++) {
-            await div.locator('button.hexboard-next').click();
+            await click('next');
         }
         await svg.scrollIntoViewIfNeeded();
         var q = await div.evaluate(function (el) {
@@ -140,7 +165,7 @@ var assert = require('assert');
         await page.keyboard.press('ArrowLeft');
         await page.keyboard.press('ArrowLeft');
         assert.strictEqual(await counter(), (m - 2) + '/' + (m + 1), 'counter before main line');
-        await div.locator('button.hexboard-main').click();
+        await click('main');
         assert.strictEqual(await counter(), (m - 2) + '/' + end, 'main line stays in the frame');
         await compareFrame(m - 2, 'main line from an earlier frame');
         await page.keyboard.press('End');
@@ -161,7 +186,7 @@ var assert = require('assert');
     await page.mouse.move(1, 1);
     assert.strictEqual(await counter(), (end + 1) + '/' + (end + 1), 'counter after playing at the end');
     assert.ok(!(await disabled('main')), 'main line enabled after playing at the end');
-    await div.locator('button.hexboard-main').click();
+    await click('main');
     assert.strictEqual(await counter(), end + '/' + end, 'back at the end');
     await compareFrame(end, 'main line from the end');
 

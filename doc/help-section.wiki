@@ -52,8 +52,9 @@ Readers can still play in such a diagram. Doing so leaves the predefined sequenc
 Each move is one of the following:
 
 * A cell, such as ''a5''. The colors alternate, starting with whose turn it is in the starting position (see '''tomove''' above). To place a stone of a specific color, put R or B in front, as in ''B a5''. The color then continues to alternate from there.
-* A cell with a label, such as ''1:a5''. A numeric label turns on automatic numbering: in the example above, b4 is labelled 2, b5 is labelled 3, and so on. A move labelled 0, such as ''0:a5'', turns automatic numbering off again. The numbers count steps, so a step without a number still counts.
-* ''swap'', which swaps pieces: the only stone on the board is replaced by a stone of the other color on the mirrored cell. This only works on square boards. (Swapping sides needs no special notation.)
+* A cell with a label, such as ''1:a5''. A numeric label turns on automatic numbering: in the example above, b4 is labelled 2, b5 is labelled 3, and so on. A move labelled 0, such as ''0:a5'', turns automatic numbering off again. The numbers count steps, so a step without a number still counts. With automatic numbering, a swap is labelled S, so that a game starts 1, S, 3. To label it otherwise, put a label in front, as in ''2:swap''.
+* ''swap'' (or ''swap-pieces''), which swaps pieces: the only stone on the board is replaced by a stone of the other color on the mirrored cell. This only works on square boards.
+* ''swap-sides'', which swaps sides: the only stone on the board stays as it is, and the players exchange colors. The color to move does not change.
 * Anything in the syntax of '''contents''', in braces. For example, ''{R a2 B a3}'' places two stones in one step, ''{E a2}'' removes a stone, and ''{S red:a2}'' shades a cell.
 
 To add comments, list the steps as '''frame''' elements inside the diagram instead. Each frame is one step, and the text inside it is a comment, which may contain any wiki markup. The comment of the current step is shown below the board:
@@ -79,6 +80,8 @@ A frame can have the following attributes, all optional:
 A comment can even contain another diagram, for example to show a template that the comment talks about. Such a diagram must be written in the form <nowiki><hexboard ... /></nowiki>, without a closing <nowiki></hexboard></nowiki> tag, and cannot have frames of its own.
 
 Comments are optional: a frame without a comment can be written as ''<nowiki><frame move="c2"/></nowiki>''. If no frame has a comment, no comment box is shown.
+
+The buttons below the board are either fixed, taking up room on the page, or dynamic, floating over the page while the mouse is over the board. The diagram's '''controls''' attribute chooses between them: "fixed" or "dynamic". By default, they are fixed if a frame has a comment, and dynamic otherwise. On touch screens, they are always fixed.
 
 The diagram's '''frame''' attribute determines which step is shown when the page is loaded: "first", "last" (the default), or a number, where 0 is the starting position. The steps are numbered as in the counter below the board. For example, the bridge diagram above uses frame="first", so that the comments can be read in order.
 

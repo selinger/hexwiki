@@ -674,10 +674,28 @@ class Board
     public $play = true;    // can the user place stones on the board?
     public $tomove = NULL;  // RED, BLUE, or NULL (= determine automatically)
     public $name = NULL;    // a name, for {{cell}} and {{frame}} links
+    public $controls = NULL; // "fixed", "dynamic", or NULL (= automatic)
 
     // Predefined move sequence:
     public $frames = NULL;  // an array of HexFrame objects, or NULL
     public $frame = 0;      // the index of the frame that is shown initially
+
+    // Whether the buttons below the board take up room on the page
+    // (see "controls" in hexboard_parse_frames()).
+    public function fixed_controls()
+    {
+        if ($this->controls !== NULL) {
+            return $this->controls == "fixed";
+        }
+        if ($this->frames !== NULL) {
+            foreach ($this->frames as $f) {
+                if ($f->comment !== NULL) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     // Some accessor functions
     public function coords($key) {
@@ -1199,6 +1217,13 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
         }
     }
 
+    $controls_arg = trim(G::lookup($args, "controls", ""));
+    if ($controls_arg == "fixed" || $controls_arg == "dynamic") {
+        $board->controls = $controls_arg;
+    } else if ($controls_arg != "") {
+        Log::warning("Unknown value for controls: {$controls_arg}");
+    }
+
     hexboard_parse_frames($input, $args, $board, $parser, $frame);
 
     $parser->getOutput()->addModules('ext.hexboard');
@@ -1243,15 +1268,25 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
 //   [label:]swap        Swap pieces: replace the only stone on the
 //                       board by a stone of the other color on the
 //                       mirrored cell. The board must be square.
+//                       Also written swap-pieces.
+//   [label:]swap-sides  Swap sides: the only stone on the board
+//                       stays, and so does the color to move.
 //
 // A move with a numeric label, e.g., 5:a1, turns on automatic
 // numbering: the stones of the following frames are labelled 6, 7,
 // ... (one number per frame, even for frames that are not numbered
 // themselves). A move labelled 0, e.g., 0:a1, turns it off again.
-// {contents} moves are never numbered.
+// {contents} moves are never numbered, and a swap is labelled S.
 //
 // The "frame" attribute determines which frame is shown initially:
 // "first", "last" (the default), or a number (0 is the first frame).
+//
+// The "controls" attribute determines how the buttons below the board
+// (for stepping through the frames, or through the moves the reader
+// played) are shown: "fixed", taking up room on the page, or
+// "dynamic", floating over the page while the mouse is over the
+// board. The default is "fixed" if a frame has a comment, and
+// "dynamic" otherwise. On touch screens, they are always fixed.
 
 class HexFrame
 {
@@ -1345,6 +1380,36 @@ function hexboard_apply_moves($text, $st, $cols, $rows, $visible, $f)
             }
         } else if ($st->counter !== NULL) {
             $label = $st->counter;
+        }
+        if ($cells == "swap-pieces") {
+            $cells = "swap";
+        }
+        // With automatic numbering, a swapped stone is labelled S (the
+        // swap still counts as a move).
+        if (($cells == "swap" || $cells == "swap-sides") && strpos($tok, ":") === false &&
+            $st->counter !== NULL) {
+            $label = "S";
+        }
+        if ($cells == "swap-sides") {
+            $stones = array ();
+            foreach ($visible->members() as $p) {
+                $h = $st->holdings->lookup($p);
+                if ($h == Board::RED || $h == Board::BLUE) {
+                    $stones[] = $p;
+                }
+            }
+            if (count($stones) != 1) {
+                Log::warning("swap-sides: there must be exactly one stone on the board");
+                continue;
+            }
+            // The stone stays, and so does the color to move: the
+            // player who swapped now has the color of the stone, and
+            // the other player moves next, with the other color.
+            if ($label !== "") {
+                $st->labels->insert($stones[0], $label);
+            }
+            $st->pending = NULL;
+            continue;
         }
         if ($cells == "swap") {
             $stones = array ();
@@ -2494,6 +2559,9 @@ class T_SVG {
         );
         if (!$board->play) {
             $data["noplay"] = true;
+        }
+        if ($board->fixed_controls()) {
+            $data["fixed"] = true;
         }
         if ($board->frames !== NULL) {
             $frames = array ();
