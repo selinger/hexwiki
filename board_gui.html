@@ -3878,6 +3878,7 @@ if (typeof module !== 'undefined') {
         }
         output.value = markup;
         $('stats').textContent = markup.length + ' characters';
+        save(markup);
         // The preview shows the diagram as the wiki reads the markup.
         parsed = H.parseTag(H.findTags(markup)[0]).diagram;
         settled = parsed.frames ? parsed.frames.list.map(function (f) {
@@ -4872,8 +4873,68 @@ if (typeof module !== 'undefined') {
     });
     window.addEventListener('resize', drawCanvas);
 
+    // ------------------------------------------------------------------
+    // Keeping the diagram over a reload, a crash, or a closed tab: each
+    // tab keeps its own diagram (sessionStorage, which survives reloads
+    // and reopened tabs), and the browser keeps the last diagram of any
+    // tab (localStorage), for a new tab.
+
+    var STORE = 'hexwiki-editor-diagram';
+
+    function save(markup) {
+        var state = JSON.stringify({markup: markup, frame: d.frames ? d.frames.current : 0});
+        [window.sessionStorage, window.localStorage].forEach(function (storage) {
+            try {
+                storage.setItem(STORE, state);
+            } catch (e) {
+                // Not available, e.g., for files in some browsers.
+            }
+        });
+    }
+
+    function restore() {
+        var stores = [], i, state, tags, r;
+        try {
+            stores.push(window.sessionStorage.getItem(STORE));
+        } catch (e) {
+            // Not available.
+        }
+        try {
+            stores.push(window.localStorage.getItem(STORE));
+        } catch (e) {
+            // Not available.
+        }
+        for (i = 0; i < stores.length; i++) {
+            try {
+                state = JSON.parse(stores[i]);
+                tags = state && H.findTags(state.markup);
+                if (tags && tags.length) {
+                    r = H.parseTag(tags[0]);
+                    if (r.diagram.frames && state.frame < r.diagram.frames.list.length) {
+                        H.goToFrame(r.diagram, state.frame);
+                    }
+                    load(r.diagram, r.warnings);
+                    $('status').textContent = 'The diagram from before is back; New board starts afresh.';
+                    return true;
+                }
+            } catch (e) {
+                // Try the next one.
+            }
+        }
+        return false;
+    }
+
+    // Write a pending change before the page goes.
+    window.addEventListener('pagehide', function () {
+        if (writeTimer) {
+            writeMarkup();
+        }
+    });
+
     setTool('red');
-    newBoard();
+    if (!restore()) {
+        newBoard();
+    }
     undoStack = [];
     showSettings();
 }());
