@@ -24,7 +24,8 @@
 // toolbar of a "fixed" board (see "controls" in hexboard.php) is always
 // visible once it exists, and takes up room on the page; on touch
 // screens, which have no mouse to bring up a toolbar, all toolbars are
-// fixed.
+// fixed. A fixed toolbar of a board without a predefined move sequence
+// has an x button, which hides it until the next move.
 //
 // Links in the text of the page can highlight cells of a board, or go
 // to a frame of a predefined move sequence (see "Links" below).
@@ -656,6 +657,11 @@
                 this.buttons.main = button('main', icon('main'), 'Back to the main line', Board.prototype.mainLine);
             }
         }
+        // A fixed toolbar that only exists because the user played can
+        // be closed; it comes back with the next move.
+        if (this.fixed && !this.hasFrames) {
+            button('close', '&times;', 'Hide these buttons', Board.prototype.closeToolbar);
+        }
         // Put the toolbar between the board and the comments, if any.
         this.div.insertBefore(bar, this.div.querySelector('.hexboard-comments'));
         this.toolbar = bar;
@@ -669,7 +675,12 @@
         if (!this.toolbar) {
             this.makeToolbar();
         }
+        this.toolbar.className = this.toolbar.className.replace(/ hexboard-toolbar-closed/g, '');
         this.positionToolbar();
+    };
+
+    Board.prototype.closeToolbar = function () {
+        this.toolbar.className += ' hexboard-toolbar-closed';
     };
 
     Board.prototype.setToolbarVisible = function (visible) {

@@ -53,6 +53,23 @@
     cursor: default;
 }
 
+.hexboard-toolbar button.hexboard-close {
+    padding: 2px 3px;
+    font-size: 14px;
+    color: #72777d;
+    background: none;
+    border-color: transparent;
+}
+
+.hexboard-toolbar button.hexboard-close:hover {
+    color: #222;
+}
+
+/* A fixed toolbar closed with its x button. */
+.hexboard-toolbar-closed {
+    display: none;
+}
+
 .hexboard-toolbar button svg {
     display: inline-block;
     vertical-align: middle;
