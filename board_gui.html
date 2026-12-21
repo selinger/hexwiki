@@ -513,8 +513,8 @@ with several, or a game record in SGF (as saved by HexGui or HexWorld).</p>
 below the board is what goes into the wiki page, and the preview shows the diagram as on the wiki.
 The diagram is kept when the page is reloaded; Create starts afresh.</p>
 <p>Import also reads game records in SGF, as saved by HexGui or HexWorld: the main line of the game
-becomes a diagram with a frame for each move, with the comments. Black, the first player, is Red, and
-White is Blue.</p>
+becomes a diagram with a frame for each move, with the comments; of a file with several games, you
+choose one. Black, the first player, is Red, and White is Blue.</p>
 
 <h3>Tools</h3>
 <p><kbd>r</kbd> Red, <kbd>b</kbd> Blue: click to place or remove a stone, or drag to paint;
@@ -3601,14 +3601,14 @@ var HexDiagram = (function () {
 
     // ------------------------------------------------------------------
     // Importing SGF game records, as described on the wiki's "Smart Game
-    // Format" page. The main line of the first game tree becomes a
-    // diagram with a frame for each node; Black (the first player) is
-    // Red, and White is Blue.
+    // Format" page. The main line of a game tree becomes a diagram with
+    // a frame for each node; Black (the first player) is Red, and White
+    // is Blue.
 
-    // The first game tree of an SGF file: {nodes, children}, where each
+    // The game trees of an SGF file: {nodes, children} each, where each
     // node maps property names to lists of values, and each value is a
     // list of strings (more than one for composite values).
-    function parseSgfTree(text) {
+    function parseSgf(text) {
         var i = text.indexOf('('), n = text.length;
         function fail(what) {
             throw new Error('Not a valid SGF file: ' + what + ' at position ' + i);
@@ -3693,10 +3693,58 @@ var HexDiagram = (function () {
             i++;
             return t;
         }
+        var trees = [];
         if (i < 0) {
             fail('"(" expected');
         }
-        return tree();
+        while (text.charAt(i) === '(') {
+            trees.push(tree());
+            skip();
+        }
+        return trees;
+    }
+
+    // The main line of a game tree, as a list of nodes, and whether it
+    // has variations.
+    function sgfMainLine(tree) {
+        var nodes = [], more = false;
+        while (tree) {
+            nodes = nodes.concat(tree.nodes);
+            more = more || tree.children.length > 1;
+            tree = tree.children[0];
+        }
+        return {nodes: nodes, more: more};
+    }
+
+    // A short description of each game in an SGF file, to choose from.
+    function sgfGames(text) {
+        return parseSgf(text).map(function (tree, k) {
+            var line = sgfMainLine(tree), root = line.nodes[0] || {}, parts = [], moves = 0;
+            function get(name) {
+                return root[name] ? root[name][0].join(':').replace(/\s+/g, ' ').trim() : '';
+            }
+            line.nodes.forEach(function (node) {
+                if (node.B || node.W) {
+                    moves++;
+                }
+            });
+            if (get('GN')) {
+                parts.push(get('GN'));
+            }
+            if (get('PB') || get('PW')) {
+                parts.push((get('PB') || '?') + ' vs. ' + (get('PW') || '?'));
+            }
+            [get('EV'), get('DT')].forEach(function (v) {
+                if (v) {
+                    parts.push(v);
+                }
+            });
+            if (!parts.length && get('C')) {
+                parts.push(get('C').slice(0, 40));
+            }
+            parts.push(moves + (moves === 1 ? ' move' : ' moves'));
+            return 'Game ' + (k + 1) + ': ' + parts.join(', ');
+        });
     }
 
     // Whether the text looks like SGF rather than wiki text.
@@ -3704,11 +3752,11 @@ var HexDiagram = (function () {
         return /^\s*\(\s*;/.test(text);
     }
 
-    // The markup of a <hexboard> diagram for an SGF game record, and
-    // warnings about what could not be imported.
-    function sgfToMarkup(text) {
-        var warnings = [], tree = parseSgfTree(text), nodes = [], root, size, rows, cols;
-        var frames = [], numbered = false, more = false, k, f;
+    // The markup of a <hexboard> diagram for game number k (from 0) of
+    // an SGF file, and warnings about what could not be imported.
+    function sgfToMarkup(text, k) {
+        var trees = parseSgf(text), line = sgfMainLine(trees[k || 0]), nodes = line.nodes, root, size, rows, cols;
+        var warnings = [], frames = [], numbered = false, stones = {};
         var colors = {B: 'R', W: 'B'}, names = {B: 'Red', W: 'Blue'};
         var ignored = {}, known = ['AP', 'FF', 'GM', 'SZ', 'CA', 'B', 'W', 'AB', 'AW', 'AE', 'PL', 'C',
             'PB', 'PW', 'RE', 'DT', 'EV', 'GC', 'SO', 'RU', 'KM', 'GN', 'PC', 'US', 'TM', 'OT', 'BR', 'WR',
@@ -3747,11 +3795,23 @@ var HexDiagram = (function () {
             var parts = [];
             [['AB', 'R'], ['AW', 'B'], ['AE', 'E']].forEach(function (p) {
                 var list = cells(node, p[0]);
+                list.forEach(function (c) {
+                    if (p[1] === 'E') {
+                        delete stones[c];
+                    } else {
+                        stones[c] = p[1];
+                    }
+                });
                 if (list.length) {
                     parts.push(p[1] + ' ' + list.join(' '));
                 }
             });
             return parts.join(' ');
+        }
+        // The only stone on the board, if there is exactly one.
+        function onlyStone() {
+            var list = Object.keys(stones);
+            return list.length === 1 ? list[0] : null;
         }
         // Text for a comment: wiki text, with whitespace other than
         // newlines made spaces, and '<' escaped, which could otherwise
@@ -3761,7 +3821,7 @@ var HexDiagram = (function () {
                 .replace(/</g, '&lt;').trim() : '';
         }
         function frameOf(node, first) {
-            var f = {move: null, contents: setup(node), tomove: null, text: []}, who, v, c;
+            var f = {move: null, contents: setup(node), tomove: null, text: []}, who, v, c, m;
             who = node.B ? 'B' : node.W ? 'W' : null;
             if (who && first) {
                 warnings.push('A move in the root node was left out');
@@ -3771,6 +3831,7 @@ var HexDiagram = (function () {
                 if (c) {
                     f.move = colors[who] + ' ' + (numbered ? '' : '1:') + c;
                     numbered = true;
+                    stones[c] = colors[who];
                 } else if (v === 'swap-pieces' || v === 'swap') {
                     // Labelled S, as in HexGui and HexWorld; the moves
                     // after it go on counting.
@@ -3778,7 +3839,19 @@ var HexDiagram = (function () {
                     if (rows !== cols) {
                         warnings.push('Swapping pieces needs a square board');
                     }
+                    c = onlyStone();
+                    if (c) {
+                        m = /^([a-z])([0-9]+)$/.exec(c);
+                        stones = {};
+                        stones[String.fromCharCode(96 + parseInt(m[2], 10)) + (m[1].charCodeAt(0) - 96)] =
+                            stones[c] === 'R' ? 'B' : 'R';
+                    }
                 } else if (v === 'swap-sides') {
+                    // The stone stays, labelled S, as for swapping pieces.
+                    c = onlyStone();
+                    if (c && numbered) {
+                        f.contents = (f.contents ? f.contents + ' ' : '') + stones[c] + ' S:' + c;
+                    }
                     f.text.push(names[who] + ' swaps sides.');
                 } else if (v === 'pass') {
                     f.text.push(names[who] + ' passes.');
@@ -3806,10 +3879,8 @@ var HexDiagram = (function () {
             return f;
         }
 
-        while (tree) {
-            nodes = nodes.concat(tree.nodes);
-            more = more || tree.children.length > 1;
-            tree = tree.children[0];
+        if (trees.length > 1 && k === undefined) {
+            warnings.push('The file has ' + trees.length + ' games; only the first was imported');
         }
         root = nodes[0] || {};
         if (root.GM && value(root.GM).trim() !== '11') {
@@ -3828,8 +3899,8 @@ var HexDiagram = (function () {
             throw new Error('The board is larger than ' + MAX_ROWS + 'x' + MAX_COLS + '.');
         }
         frames.push(frameOf(root, true));
-        for (k = 1; k < nodes.length; k++) {
-            f = frameOf(nodes[k], false);
+        nodes.slice(1).forEach(function (node) {
+            var f = frameOf(node, false);
             if (f.step || f.contents || f.tomove) {
                 frames.push(f);
             } else if (f.text.length) {
@@ -3837,8 +3908,8 @@ var HexDiagram = (function () {
                 // that the move numbers stay as they are.
                 frames[frames.length - 1].text = frames[frames.length - 1].text.concat(f.text);
             }
-        }
-        if (more) {
+        });
+        if (line.more) {
             warnings.push('The game has variations; only the main line was imported');
         }
         if (Object.keys(ignored).length) {
@@ -3870,6 +3941,7 @@ var HexDiagram = (function () {
         Diagram: Diagram,
         findTags: findTags,
         isSgf: isSgf,
+        sgfGames: sgfGames,
         sgfToMarkup: sgfToMarkup,
         parseTag: parseTag,
         parseHexboard: parseHexboard,
@@ -5251,6 +5323,7 @@ if (typeof module !== 'undefined') {
             $('undo').disabled = false;
         }
         d.frames.list[d.frames.current].comment = v.trim() === '' ? null : v;
+        fitComment(true);
         scheduleWrite();
     });
     $('frame-comment').addEventListener('blur', function () {
@@ -5390,6 +5463,33 @@ if (typeof module !== 'undefined') {
         $('warnings').textContent = warnings && warnings.length ? 'Warnings: ' + warnings.join('; ') : '';
         refresh();
         writeMarkup();
+        fitComment(false);
+    }
+
+    // Make the comment box as high as the longest comment of the frames
+    // (at least 3 lines, at most most of the window), or, with grow,
+    // higher if the comment being typed needs it. It can still be
+    // resized by hand.
+    function fitComment(grow) {
+        var box = $('frame-comment'), probe, height = 0;
+        if (!d.frames || !box.offsetWidth) {
+            return;
+        }
+        probe = box.cloneNode(false);
+        probe.removeAttribute('id');
+        probe.style.cssText = 'position: absolute; visibility: hidden; height: auto; width: ' + box.offsetWidth + 'px';
+        box.parentNode.appendChild(probe);
+        (grow ? [box.value] : d.frames.list.map(function (f) {
+            return f.comment || '';
+        })).forEach(function (text) {
+            probe.value = text;
+            height = Math.max(height, probe.scrollHeight);
+        });
+        box.parentNode.removeChild(probe);
+        height = Math.min(height + box.offsetHeight - box.clientHeight, Math.round(window.innerHeight * 0.6));
+        if (!grow || height > box.offsetHeight) {
+            box.style.height = height + 'px';
+        }
     }
 
     function loadTag(i) {
@@ -5401,24 +5501,30 @@ if (typeof module !== 'undefined') {
     // read it as an SGF game record.
     var sgf = null;            // {markup, warnings} of an SGF game record
     function readInput() {
-        var choose = $('choose'), steps;
+        var choose = $('choose'), games;
         sgf = null;
+        choose.innerHTML = '';
         if (H.isSgf(input.value)) {
             tags = [];
-            choose.hidden = true;
             try {
-                sgf = H.sgfToMarkup(input.value);
-                steps = (H.findTags(sgf.markup)[0].input.match(/<frame/g) || ['']).length - 1;
-                $('import-status').textContent = 'An SGF game record: ' + (steps ? steps + ' steps after the start' :
-                    'a position') + (sgf.warnings.length ? '. ' + sgf.warnings.join('; ') + '.' : '');
+                games = H.sgfGames(input.value);
             } catch (e) {
+                choose.hidden = true;
                 $('import-status').textContent = e.message;
+                $('import-ok').disabled = true;
+                return;
             }
-            $('import-ok').disabled = !sgf;
+            choose.hidden = games.length < 2;
+            games.forEach(function (game, i) {
+                var opt = document.createElement('option');
+                opt.value = i;
+                opt.textContent = game;
+                choose.appendChild(opt);
+            });
+            readGame();
             return;
         }
         tags = H.findTags(input.value);
-        choose.innerHTML = '';
         choose.hidden = tags.length < 2;
         tags.forEach(function (tag, i) {
             var opt = document.createElement('option');
@@ -5431,7 +5537,28 @@ if (typeof module !== 'undefined') {
         $('import-ok').disabled = !tags.length;
     }
 
+    // The chosen game of an SGF file.
+    function readGame() {
+        var k = parseInt($('choose').value, 10) || 0, steps;
+        sgf = null;
+        try {
+            sgf = H.sgfToMarkup(input.value, k);
+            steps = (H.findTags(sgf.markup)[0].input.match(/<frame/g) || ['']).length - 1;
+            $('import-status').textContent = ($('choose').hidden ? 'An SGF game record: ' : '') +
+                (steps ? steps + (steps === 1 ? ' step' : ' steps') + ' after the start' : 'a position') +
+                (sgf.warnings.length ? '. ' + sgf.warnings.join('; ') + '.' : '');
+        } catch (e) {
+            $('import-status').textContent = e.message;
+        }
+        $('import-ok').disabled = !sgf;
+    }
+
     input.addEventListener('input', readInput);
+    $('choose').addEventListener('change', function () {
+        if (H.isSgf(input.value)) {
+            readGame();
+        }
+    });
     input.addEventListener('keydown', function (evt) {
         if (evt.key === 'Enter' && (evt.ctrlKey || evt.metaKey)) {
             evt.preventDefault();
@@ -5585,7 +5712,7 @@ if (typeof module !== 'undefined') {
                         H.goToFrame(r.diagram, state.frame);
                     }
                     load(r.diagram, r.warnings);
-                    $('status').textContent = 'The diagram from before is back; New board starts afresh.';
+                    $('status').textContent = 'The diagram from before is back; Create starts afresh.';
                     return true;
                 }
             } catch (e) {

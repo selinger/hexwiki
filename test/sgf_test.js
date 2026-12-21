@@ -63,12 +63,35 @@ comment only</frame>
     ['position with a comment', '(;FF[4]GM[11]SZ[5]AB[a1]C[Hi])', {markup: `<hexboard size="5x5">
 <frame contents="R a1">Hi</frame>
 </hexboard>`, warnings: []}],
+    ['swap-sides', '(;FF[4]GM[11]SZ[5];B[c3];W[swap-sides];W[b2])', {markup: `<hexboard size="5x5">
+<frame/>
+<frame move="R 1:c3"/>
+<frame contents="R S:c3">Blue swaps sides.</frame>
+<frame move="B b2"/>
+</hexboard>`, warnings: []}],
+    ['two games', '(;GM[11]SZ[4]PB[Ann]PW[Bob];B[a1])(;GM[11]SZ[3]GN[Second];B[b2];W[swap-pieces])', {markup: `<hexboard size="4x4">
+<frame/>
+<frame move="R 1:a1"/>
+</hexboard>`, warnings: ['The file has 2 games; only the first was imported']}],
     ['not Hex', '(;GM[1]SZ[19];B[aa])', 'This SGF file is not for Hex (GM[1], where Hex is 11).'],
     ['unterminated', '(;GM[11]SZ[5];B[a1', 'Not a valid SGF file: unterminated value at position 18'],
     ['too large', '(;GM[11]SZ[30];B[a1])', 'The board is larger than 26x26.'],
 ];
 
 let failed = 0;
+
+// Choosing among several games.
+{
+    const sgf = '(;GM[11]SZ[4]PB[Ann]PW[Bob];B[a1])(;GM[11]SZ[3]GN[Second];B[b2];W[swap-pieces])';
+    const games = JSON.stringify(H.sgfGames(sgf));
+    const second = H.sgfToMarkup(sgf, 1);
+    const want = '<hexboard size="3x3">\n<frame/>\n<frame move="R 1:b2"/>\n<frame move="S:swap"/>\n</hexboard>';
+    if (games !== JSON.stringify(['Game 1: Ann vs. Bob, 1 move', 'Game 2: Second, 2 moves']) ||
+        second.markup !== want || second.warnings.length) {
+        failed++;
+        console.log('FAILED: choosing a game\n' + games + '\n' + second.markup + '\n' + second.warnings);
+    }
+}
 for (const [name, sgf, expected] of cases) {
     let result, error = null;
     try {
