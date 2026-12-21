@@ -55,3 +55,7 @@ gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
     Also tests turning, reflecting, and resizing diagrams and groups
     of cells (selections), and editing frames (with frames.json).
     Uses gui_ref.php. Requires php and node.
+
+sgf_test.js
+    Test the SGF import of the diagram editor: the markup it makes
+    for game records, and its errors. Requires node.
