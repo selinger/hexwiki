@@ -3535,7 +3535,7 @@ if (typeof module !== 'undefined') {
     };
     var input = $('input'), output = $('output'), canvas = $('canvas'), preview = $('preview');
     var d = null;              // the diagram being edited
-    var undoStack = [], redoStack = [];
+    var undoStack = [], redoStack = []; // {d, selection}
     var tool = 'red';
     var tags = [];             // the tags found in the input
     var hover = null;          // the cell under the pointer
@@ -3558,8 +3558,20 @@ if (typeof module !== 'undefined') {
     // ------------------------------------------------------------------
     // Undo.
 
+    // The undo and redo stacks keep the selection with each diagram, so
+    // that undo puts it back where it was.
+    function pushState(stack, diagram) {
+        stack.push({d: diagram, selection: new Map(selection)});
+    }
+
+    function popState(stack) {
+        var state = stack.pop();
+        d = state.d;
+        selection = state.selection;
+    }
+
     function snapshot() {
-        undoStack.push(H.clone(d));
+        pushState(undoStack, H.clone(d));
         if (undoStack.length > 500) {
             undoStack.shift();
         }
@@ -3572,8 +3584,8 @@ if (typeof module !== 'undefined') {
         labelEdit = false;
         typed = '';
         if (undoStack.length) {
-            redoStack.push(d);
-            d = undoStack.pop();
+            pushState(redoStack, d);
+            popState(undoStack);
             refresh();
         }
     }
@@ -3584,8 +3596,8 @@ if (typeof module !== 'undefined') {
         labelEdit = false;
         typed = '';
         if (redoStack.length) {
-            undoStack.push(d);
-            d = redoStack.pop();
+            pushState(undoStack, d);
+            popState(redoStack);
             refresh();
         }
     }
@@ -3601,7 +3613,7 @@ if (typeof module !== 'undefined') {
             d = before;
             return;
         }
-        undoStack.push(before);
+        pushState(undoStack, before);
         redoStack = [];
         refresh();
     }
@@ -4469,7 +4481,7 @@ if (typeof module !== 'undefined') {
             return;
         }
         if (drag.changed) {
-            undoStack.push(drag.before);
+            pushState(undoStack, drag.before);
             redoStack = [];
             // Stones placed otherwise can change the next move.
             if (tool !== 'move' && tool !== 'label' && tool !== 'shade') {
