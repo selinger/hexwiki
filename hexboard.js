@@ -1213,6 +1213,10 @@
     // For testing: check links added after the page has loaded.
     window.hexboardInitRefs = initRefs;
 
+    // For pages that add boards after loading, such as the preview of
+    // the diagram editor (board_gui.html): set up the boards and links.
+    window.hexboardInit = init;
+
     // For testing: redraw a board from its data, without playing.
     window.hexboardRedraw = function (div) {
         var board = boardOf(div.querySelector('svg'));

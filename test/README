@@ -1,6 +1,12 @@
 Development tools for hexboard.php and hexboard.js. These are not
 needed on the wiki server.
 
+The diagram editor (../board_gui.html) has its own JavaScript copy of
+the <hexboard> parser and renderer. Before deploying a change to
+hexboard.php, hexboard.js, or board_gui.html, run gui_test.js on all
+diagrams of the wiki (made with extract_diagrams.py), to check that
+the two still agree.
+
 extract_diagrams.py DIR > diagrams.json
     Extract all <hexboard> and <hex> tags from a directory of wiki
     page sources (one file per page).
@@ -48,4 +54,6 @@ gui_test.js HEXBOARD_PHP DIAGRAMS_JSON [WORKDIR]
     it writes for a diagram must render the same as the original.
     Also tests turning, reflecting, and resizing diagrams and groups
     of cells (selections), and editing frames (with frames.json).
+    Also checks that the editor's copies of hexboard.js and
+    hexboard.css are current (see ../tools/embed_gui.js).
     Uses gui_ref.php. Requires php and node.
