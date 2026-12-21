@@ -187,11 +187,10 @@ markup at the bottom can be copied into a wiki page.</p>
 <button class="tool" data-tool="red" title="Red stone (r)">Red</button>
 <button class="tool" data-tool="blue" title="Blue stone (b)">Blue</button>
 <button class="tool" data-tool="move" title="Numbered moves, alternating colors (m)">Moves</button>
-<button class="tool" data-tool="label" title="Label (l)">Label</button>
-<input id="label" value="a" title="The label: a letter, a number, *, +, -, an arrow, or arrow(n)">
+<button class="tool" data-tool="label" title="Labels: click or drag over cells, then type the label (l)">Label</button>
+<input id="label" placeholder="label" title="The label of the cells chosen with the Label tool: a letter, a number, *, +, -, an arrow, or arrow(n)">
 <span class="popup-anchor"><button id="symbols" class="small" title="Symbols and arrows in 12 directions">Symbols ▾</button>
 <span id="dial" hidden></span></span>
-<label title="After each label, go on to the next letter or number"><input type="checkbox" id="increment" checked> next</label>
 <button class="tool" data-tool="shade" title="Shading (s)">Shade</button>
 <select id="shade">
 <option value="1">gray</option><option value="2">red</option><option value="3">blue</option>
@@ -305,7 +304,12 @@ right <button class="small" data-resize="right 1" title="Add a column on the rig
 <p id="help">Keys: <kbd>r</kbd> red, <kbd>b</kbd> blue, <kbd>m</kbd> moves, <kbd>l</kbd> label,
 <kbd>s</kbd> shade, <kbd>v</kbd> show/hide, <kbd>e</kbd> erase, <kbd>x</kbd> select, <kbd>Ctrl+Z</kbd> undo,
 <kbd>Ctrl+Y</kbd> redo. With the Moves tool, click the last move to take it back. <kbd>Shift</kbd>-click
-places a stone of the other color.<br>
+places a stone of the other color. As in the markup, a label belongs to its stone (or empty cell), and
+goes when the stone comes, goes, or changes color.<br>
+Labels: with the Label tool, click a cell (or drag over cells, or <kbd>Shift</kbd>-click to add cells),
+then type a letter, a number, <kbd>*</kbd>, <kbd>+</kbd>, or <kbd>-</kbd>, or choose a symbol or arrow
+from Symbols; <kbd>Delete</kbd>, <kbd>Backspace</kbd>, or <kbd>Space</kbd> removes the label, the arrow keys
+move on to the next cell, and <kbd>Esc</kbd> ends.<br>
 Frames: <kbd>←</kbd> and <kbd>→</kbd> (or <kbd>Page Up</kbd> and <kbd>Page Down</kbd>) go to the previous
 and next frame, <kbd>Home</kbd>
 and <kbd>End</kbd> to the first and last one; <kbd>f</kbd> adds a frame. With "Edits change: this and
@@ -3450,6 +3454,9 @@ if (typeof module !== 'undefined') {
     var lastMove = null;       // {key, color}: the last move placed, to take back
     var commentEdit = false;   // whether the comment is being typed (one undo step)
     var flip = false;          // whether Shift gives stones the other color
+    var targets = new Map();   // the cells to label, with the Label tool
+    var typed = '';            // the number typed so far for them
+    var labelEdit = false;     // whether a label is being typed (one undo step)
 
     // ------------------------------------------------------------------
     // Undo.
@@ -3465,6 +3472,8 @@ if (typeof module !== 'undefined') {
     function undo() {
         drop();
         moveNext = lastMove = null;
+        labelEdit = false;
+        typed = '';
         if (undoStack.length) {
             redoStack.push(d);
             d = undoStack.pop();
@@ -3475,6 +3484,8 @@ if (typeof module !== 'undefined') {
     function redo() {
         drop();
         moveNext = lastMove = null;
+        labelEdit = false;
+        typed = '';
         if (redoStack.length) {
             undoStack.push(d);
             d = redoStack.pop();
@@ -3716,6 +3727,14 @@ if (typeof module !== 'undefined') {
                 }
             }
         }
+        // The cells to label.
+        targets.forEach(function (x, k) {
+            var p = H.unkey(k);
+            overlay.appendChild(svgElement('path', {
+                d: hexPath(geometry.xy(p.y, p.x)),
+                fill: '#f59e0b', 'fill-opacity': '0.25', stroke: '#b45309', 'stroke-width': '9'
+            }));
+        });
         // The selection.
         selectedCells().forEach(function (x, k) {
             var p = H.unkey(k);
@@ -3887,6 +3906,7 @@ if (typeof module !== 'undefined') {
         showSettings();
         scheduleWrite();
         showNote();
+        showTargetLabel();
         showStatus(hover);
     }
 
@@ -3930,21 +3950,104 @@ if (typeof module !== 'undefined') {
         return null;
     }
 
-    function currentLabel() {
-        return H.parseLabel($('label').value);
+    // ------------------------------------------------------------------
+    // Labels: the Label tool chooses cells, and typing labels them.
+
+    // Give the chosen cells a label (0 removes it).
+    function setLabel(label) {
+        var changed = false;
+        if (!targets.size) {
+            return;
+        }
+        targets.forEach(function (x, k) {
+            if (d.visible.has(k) && d.labels.get(k) !== label && !(H.noLabel(label) && !d.labels.has(k))) {
+                changed = true;
+            }
+        });
+        if (!changed) {
+            return;
+        }
+        if (!labelEdit) {
+            snapshot();
+            labelEdit = true;
+        }
+        targets.forEach(function (x, k) {
+            if (!d.visible.has(k)) {
+                return;
+            }
+            if (H.noLabel(label)) {
+                d.labels.delete(k);
+            } else {
+                d.labels.set(k, label);
+            }
+        });
+        refresh();
     }
 
-    // The next label after a letter or number: a, b, ..., z; 1, 2, ...
-    function nextLabel(text) {
-        var n;
-        if (/^[0-9]+$/.test(text)) {
-            return String(parseInt(text, 10) + 1);
+    function chooseTargets(cells) {
+        targets = cells;
+        typed = '';
+        labelEdit = false;
+        showTargetLabel();
+    }
+
+    // Show the label of the chosen cells in the text box.
+    function showTargetLabel() {
+        var labels = new Set();
+        targets.forEach(function (x, k) {
+            labels.add(H.noLabel(d.labels.get(k)) ? '' : H.labelText(d.labels.get(k)));
+        });
+        if (document.activeElement !== $('label')) {
+            $('label').value = labels.size === 1 ? Array.from(labels)[0] : '';
         }
-        if (/^[a-yA-Y]$/.test(text)) {
-            n = text.charCodeAt(0) + 1;
-            return String.fromCharCode(n);
+    }
+
+    // A key typed with the Label tool; returns true if it was used.
+    function labelKey(k) {
+        var moves = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}, cells, ok;
+        if (/^[a-zA-Z]$/.test(k)) {
+            typed = '';
+            setLabel(k);
+        } else if (/^[0-9]$/.test(k)) {
+            typed = (typed === '0' ? '' : typed) + k;
+            setLabel(parseInt(typed, 10) || 0);
+        } else if (k === '*' || k === '+' || k === '-') {
+            typed = '';
+            setLabel(H.parseLabel(k));
+        } else if (k === 'Backspace' && typed.length > 1) {
+            typed = typed.slice(0, -1);
+            setLabel(parseInt(typed, 10));
+        } else if (k === 'Backspace' || k === 'Delete' || k === ' ') {
+            typed = '';
+            setLabel(0);
+        } else if (moves[k]) {
+            // Move to the next cell(s).
+            cells = new Map();
+            ok = true;
+            targets.forEach(function (x, key) {
+                var p = H.unkey(key), q = {x: p.x + moves[k][0], y: p.y + moves[k][1]};
+                ok = ok && q.x >= 0 && q.x < d.cols && q.y >= 0 && q.y < d.rows;
+                cells.set(H.key(q.x, q.y), true);
+            });
+            if (ok) {
+                chooseTargets(cells);
+                drawCanvas();
+            }
+        } else if (k === 'Escape' || k === 'Enter') {
+            chooseTargets(new Map());
+            drawCanvas();
+        } else {
+            return false;
         }
-        return text;
+        showTargetLabel();
+        showStatus(hover);
+        return true;
+    }
+
+    function clearCell(k) {
+        d.holdings.delete(k);
+        d.labels.delete(k);
+        d.shading.delete(k);
     }
 
     function clearCell(k) {
@@ -3956,13 +4059,11 @@ if (typeof module !== 'undefined') {
     // What a click or drag does to a cell. The first cell of a drag
     // decides whether the drag adds or removes, as in a paint program.
     function modeFor(k) {
-        var piece = d.holdings.get(k), label = d.labels.get(k);
+        var piece = d.holdings.get(k);
         switch (tool) {
         case 'red':
         case 'blue':
             return piece === stoneColor() ? 'remove' : 'add';
-        case 'label':
-            return !H.noLabel(label) && label === currentLabel() ? 'remove' : 'add';
         case 'shade':
             return d.shading.get(k) === parseInt($('shade').value, 10) ? 'remove' : 'add';
         case 'visible':
@@ -3986,14 +4087,19 @@ if (typeof module !== 'undefined') {
         switch (tool) {
         case 'red':
         case 'blue':
+            // As in the markup, a label belongs to its stone, or to the
+            // empty cell: it goes when the stone comes, goes, or changes.
             if (mode === 'remove') {
                 if (piece !== stoneColor()) {
                     return false;
                 }
                 d.holdings.delete(k);
-            } else {
+            } else if (piece !== stoneColor()) {
                 d.holdings.set(k, stoneColor());
+            } else {
+                return false;
             }
+            d.labels.delete(k);
             return true;
         case 'move':
             if (takeBack(k)) {
@@ -4012,25 +4118,12 @@ if (typeof module !== 'undefined') {
             d.holdings.set(k, next.color);
             if ($('move-numbers').checked) {
                 d.labels.set(k, next.number);
+            } else {
+                d.labels.delete(k);
             }
             moveNext = {number: next.number + ($('move-numbers').checked ? 1 : 0),
                 color: next.color === H.RED ? H.BLUE : H.RED};
             lastMove = {key: k, color: next.color};
-            return true;
-        case 'label':
-            label = currentLabel();
-            if (label === null) {
-                $('status').textContent = 'Invalid label: ' + $('label').value;
-                return false;
-            }
-            if (mode === 'remove' || H.noLabel(label)) {
-                d.labels.delete(k);
-            } else {
-                d.labels.set(k, label);
-                if ($('increment').checked) {
-                    $('label').value = nextLabel($('label').value.trim());
-                }
-            }
             return true;
         case 'shade':
             if (mode === 'remove') {
@@ -4103,9 +4196,7 @@ if (typeof module !== 'undefined') {
             H.deleteFrame(d, onlyThis());
         } else {
             d.holdings.delete(k);
-            if (numbered) {
-                d.labels.delete(k);
-            }
+            d.labels.delete(k);
         }
         return true;
     }
@@ -4140,6 +4231,11 @@ if (typeof module !== 'undefined') {
                 text += ', label ' + H.labelText(label);
             }
         }
+        if (tool === 'label') {
+            text += (text ? ' · ' : '') + (targets.size ? targets.size + (targets.size === 1 ? ' cell' : ' cells') +
+                ' to label: type a letter, a number, *, +, or −; Delete or Space removes the label; arrows move on; ' +
+                'Esc ends' : 'click or drag over cells to label, then type the label');
+        }
         if (tool === 'move') {
             text += (text ? ' · ' : '') + 'next move: ' + ($('move-numbers').checked ? nextMove().number + ' ' : '') +
                 colorName(nextMove().color) + ($('move-frames').checked ? ', in a new frame' : '');
@@ -4163,13 +4259,32 @@ if (typeof module !== 'undefined') {
             selectDown(cell, evt);
             return;
         }
+        if (tool === 'label') {
+            // Shift adds cells to those chosen, or takes them away.
+            if (evt.shiftKey) {
+                targets = new Map(targets);
+                if (targets.has(k)) {
+                    targets.delete(k);
+                } else {
+                    targets.set(k, true);
+                }
+                chooseTargets(targets);
+            } else {
+                chooseTargets(new Map([[k, true]]));
+            }
+            drag = {label: true};
+            canvas.setPointerCapture(evt.pointerId);
+            drawCanvas();
+            showStatus(hover);
+            return;
+        }
         before = H.clone(d);
         flip = evt.shiftKey;
         drag = {mode: modeFor(k), done: new Map(), before: before, changed: false};
         drag.done.set(k, true);
         drag.changed = applyTool(k, drag.mode);
-        // Labels and moves are placed one at a time.
-        if (tool === 'move' || tool === 'label') {
+        // Moves are placed one at a time.
+        if (tool === 'move') {
             finishDrag();
             return;
         }
@@ -4186,6 +4301,13 @@ if (typeof module !== 'undefined') {
         }
         if (drag && drag.select && cell) {
             selectMove(cell);
+        } else if (drag && drag.label && cell) {
+            k = H.key(cell.x, cell.y);
+            if (!targets.has(k)) {
+                targets.set(k, true);
+                showTargetLabel();
+                showStatus(hover);
+            }
         } else if (drag && cell) {
             k = H.key(cell.x, cell.y);
             if (!drag.done.has(k)) {
@@ -4249,7 +4371,7 @@ if (typeof module !== 'undefined') {
         if (!drag) {
             return;
         }
-        if (drag.select) {
+        if (drag.select || drag.label) {
             drag = null;
             refresh();
             showStatus(hover);
@@ -4289,6 +4411,12 @@ if (typeof module !== 'undefined') {
                 refresh();
             }
         }
+        if (name !== 'label' && targets.size) {
+            chooseTargets(new Map());
+            if (d) {
+                drawCanvas();
+            }
+        }
         tool = name;
         document.querySelectorAll('button.tool').forEach(function (b) {
             b.classList.toggle('active', b.getAttribute('data-tool') === name);
@@ -4301,8 +4429,17 @@ if (typeof module !== 'undefined') {
             setTool(b.getAttribute('data-tool'));
         });
     });
-    $('label').addEventListener('focus', function () {
-        setTool('label');
+    $('label').addEventListener('input', function () {
+        var label = H.parseLabel($('label').value);
+        if (label === null) {
+            $('status').textContent = 'Invalid label: ' + $('label').value;
+            return;
+        }
+        typed = '';
+        setLabel(label);
+    });
+    $('label').addEventListener('blur', function () {
+        labelEdit = false;
     });
     // A dial with the 12 arrows, pointing outwards, and the symbols *,
     // +, and - in the middle.
@@ -4314,9 +4451,12 @@ if (typeof module !== 'undefined') {
             g.appendChild(svgElement('circle', {r: '15', fill: '#f2f2f2', stroke: '#bbb'}));
             g.appendChild(draw);
             g.addEventListener('click', function () {
-                $('label').value = H.labelText(label);
                 dial.hidden = true;
                 setTool('label');
+                typed = '';
+                labelEdit = false;
+                setLabel(label);
+                showTargetLabel();
             });
             var title = svgElement('title', {});
             title.textContent = H.labelText(label);
@@ -4614,6 +4754,11 @@ if (typeof module !== 'undefined') {
                 target === 'SELECT') {
             return;
         }
+        // With cells to label, keys type the label.
+        if (tool === 'label' && targets.size && labelKey(evt.key)) {
+            evt.preventDefault();
+            return;
+        }
         if (hasSelection()) {
             if (arrows[k]) {
                 moveSelection(arrows[k][0], arrows[k][1]);
@@ -4647,11 +4792,6 @@ if (typeof module !== 'undefined') {
         }
         if (keys[evt.key]) {
             setTool(keys[evt.key]);
-            if (evt.key === 'l') {
-                $('label').focus();
-                $('label').select();
-                evt.preventDefault();
-            }
         }
     });
 
@@ -4666,6 +4806,8 @@ if (typeof module !== 'undefined') {
         selection = new Map();
         d = diagram;
         settled = moveNext = lastMove = null;
+        targets = new Map();
+        typed = '';
         $('warnings').textContent = warnings && warnings.length ? 'Warnings: ' + warnings.join('; ') : '';
         refresh();
         writeMarkup();
