@@ -1,6 +1,6 @@
 <?php
 
-// Copyright (c) 2015 Thomas Plick, 2017 Tom Ace, 2020 Peter Selinger.
+// Copyright (c) 2015 Thomas Plick, 2017 Tom Ace, 2020, 2026 Peter Selinger.
 // License: GNU General Public License v3, see LICENSE for details.
 
 $wgHooks['ParserFirstCallInit'][] = 'hexboardInit';
