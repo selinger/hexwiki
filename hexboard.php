@@ -1179,6 +1179,9 @@ function hexboardNewTag($input, array $args, Parser $parser, PPFrame $frame)
     $board->shading = $shading;
     $board->float = $float;
 
+    // play="off" makes the board unplayable. It is deliberately left
+    // out of the help page and the diagram editor until there is a use
+    // case for it (the editor still keeps it in diagrams that have it).
     $play_arg = G::lookup($args, "play", "");
     switch (trim($play_arg)) {
     case "":

@@ -14,7 +14,7 @@ This only changes what the reader sees, not the page. A diagram looks the same a
 
 A few shortcuts that are not obvious: Shift-click places a stone of the other color. After clicking on a diagram, Ctrl-Z and Ctrl-Y (Cmd-Z and Cmd-Y on a Mac) go back and forward, and the r and b keys make it Red's or Blue's turn.
 
-Authors can control this with two attributes:
+Authors can control this with an attribute:
 
 * '''tomove''': "red" or "blue". Whose turn it is initially. Without this attribute, the diagram guesses, and the guess may be wrong. If it matters who moves first, specify it. For example, the diagram above uses tomove="blue":
  <nowiki><hexboard size="4x8"
@@ -24,7 +24,6 @@ Authors can control this with two attributes:
    tomove="blue"
    contents="R f1"
    /></nowiki>
-* '''play''': "on" (the default) or "off". With play="off", the diagram cannot be played in.
 
 
 == Move sequences ==

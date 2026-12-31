@@ -464,7 +464,6 @@ page.</p>
 <button data-float="right" title="At the right, with the text flowing around it on the left"><svg class="icon wide" viewBox="0 0 28 20"><path d="M2 2.5h11M2 7.5h11M2 12.5h11M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="16" y="1.5" width="10" height="12" fill="#333"/></svg></button>
 <button data-float="inline" title="Within a line of text"><svg class="icon wide" viewBox="0 0 28 20"><path d="M2 2.5h24M2 12.5h8M18 12.5h8M2 17.5h24" stroke="#999" stroke-width="2"/><rect x="11" y="7" width="6" height="6" fill="#333"/></svg></button>
 </span></div>
-<div class="line"><label title="Whether readers can play on the board"><input type="checkbox" id="play"> playable</label></div>
 <div class="line"><label title="The buttons below the board, for stepping through the frames or the moves readers played: fixed, taking up room on the page, or dynamic, floating over the page while the mouse is over the board (always fixed on touch screens). Auto makes them fixed if a frame has a comment."><span class="name">Controls</span> <select id="controls">
 <option value="">auto</option><option value="fixed">fixed</option><option value="dynamic">dynamic</option>
 </select></label></div>
@@ -4411,7 +4410,6 @@ if (typeof module !== 'undefined') {
         $('float').querySelectorAll('button').forEach(function (b) {
             b.setAttribute('aria-pressed', String(b.getAttribute('data-float') === (d.float || '')));
         });
-        $('play').checked = d.play;
         $('controls').value = d.controls || '';
         $('controls').options[0].textContent = 'auto (' + (H.fixedControls(Object.assign({}, d, {controls: null})) ?
             'fixed' : 'dynamic') + ')';
@@ -5308,11 +5306,6 @@ if (typeof module !== 'undefined') {
         var v = $('controls').value;
         change(function (d) {
             d.controls = v === '' ? null : v;
-        });
-    });
-    $('play').addEventListener('change', function () {
-        change(function (d) {
-            d.play = $('play').checked;
         });
     });
     $('name').addEventListener('change', function () {
